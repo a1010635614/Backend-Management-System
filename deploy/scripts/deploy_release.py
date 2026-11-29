@@ -13,6 +13,7 @@ import tempfile
 from artifact import ArtifactError, commit_id, extract, verify
 from database_tools import DatabaseError, PostgresClient, deployment_lock
 from smoke import check
+from schema import RELEASE_SCHEMAS
 
 
 class DeployError(RuntimeError):
@@ -100,7 +101,7 @@ class Deployment:
         if path.parent != self.releases or not re.fullmatch('[a-f0-9]{40}', path.name):
             raise DeployError('Current release is outside the release directory')
         manifest = json.loads((path / '.release-manifest.json').read_text())
-        if manifest.get('format') != 2 or manifest.get('schema_revision') != '0003' or manifest.get('commit') != path.name:
+        if manifest.get('format') != 2 or manifest.get('schema_revision') not in RELEASE_SCHEMAS or manifest.get('commit') != path.name:
             raise DeployError('Previous release is not compatible with automatic application rollback')
         return path
 
@@ -146,10 +147,17 @@ class Deployment:
         print('Database backup completed: ' + path.name, flush=True)
         return path
 
-    def start(self, release):
+    def start(self, release, *, migrate=True):
         # Recreate only the one-shot migration so a previous exit 0 cannot skip it.
-        self.compose(release, 'rm', '-s', '-f', 'migrate', capture=True)
-        self.compose(release, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
+        if migrate:
+            self.compose(release, 'rm', '-s', '-f', 'migrate', capture=True)
+            self.compose(release, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
+        else:
+            # An older Alembic image cannot interpret 0004. Restore only the
+            # compatible application containers, keeping the upgraded DB intact.
+            self.compose(release, 'up', '-d', '--no-build', '--pull', 'never', '--wait',
+                         '--wait-timeout', '180', '--no-deps',
+                         'backend', 'frontend-web', 'frontend-admin', 'gateway')
         return check('http://127.0.0.1:' + str(self.gateway_port), release, self.host)
 
     def build(self, release):
@@ -199,7 +207,7 @@ class Deployment:
                 result = self.start(release)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                 if previous is not None:
-                    self.start(previous)
+                    self.start(previous, migrate=False)
                     print('Previous Compose application restored; database was not downgraded.', flush=True)
                 else:
                     self.compose(release, 'stop', 'gateway', 'backend', 'frontend-web', 'frontend-admin', capture=True)

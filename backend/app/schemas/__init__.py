@@ -1,8 +1,9 @@
 import re
 from typing import Literal
+from uuid import UUID
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class EmailRequest(BaseModel):
@@ -68,3 +69,17 @@ class TrackInput(BaseModel):
 class UserUpdate(BaseModel):
     role: Literal['admin', 'editor', 'viewer']
     is_active: bool
+
+
+class ProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    nickname: str | None = Field(default=None, max_length=64)
+    bio: str | None = Field(default=None, max_length=300)
+    avatar_asset_id: UUID | None = None
+
+    @field_validator('nickname', 'bio', mode='before')
+    @classmethod
+    def clean_text(cls, value):
+        if isinstance(value, str):
+            return value.strip() or None
+        return value

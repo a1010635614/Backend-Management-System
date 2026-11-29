@@ -11,9 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.cache import rate_limit
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import current_user, issue_token, permissions
+from app.core.security import current_user, issue_token, require
 from app.models import User
-from app.schemas import EmailRequest, VerifyRequest
+from app.schemas import EmailRequest, ProfileUpdate, VerifyRequest
+from app.services.profiles import update_profile, user_view
 from app.services.auth import consume_code, reserve_and_send
 from app.services.geetest import verify_challenge
 
@@ -62,12 +63,18 @@ async def verify_email(body: VerifyRequest, request: Request, db: AsyncSession =
     await db.commit()
     return {'access_token': issue_token(user), 'token_type': 'bearer',
             'expires_in': settings.jwt_exp_minutes * 60,
-            'user': {'id': user.id, 'email': user.email, 'role': user.role, 'permissions': permissions(user)}}
+            'user': user_view(user)}
 
 
 @router.get('/me')
 async def me(user: User = Depends(current_user)):
-    return {'id': user.id, 'email': user.email, 'role': user.role, 'permissions': permissions(user)}
+    return user_view(user)
+
+
+@router.patch('/me/profile')
+async def profile(body: ProfileUpdate, user: User = Depends(require('profile:write')),
+                  db: AsyncSession = Depends(get_db)):
+    return await update_profile(body, user, db)
 
 
 @router.post('/logout', status_code=204)

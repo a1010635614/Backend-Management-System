@@ -13,6 +13,10 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     role: Mapped[str] = mapped_column(String(20), default='viewer', server_default='viewer')
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default='true')
+    nickname: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    avatar_asset_id: Mapped[str | None] = mapped_column(String(36), ForeignKey(
+        'assets.id', name='fk_users_avatar_asset_id', ondelete='SET NULL', use_alter=True), nullable=True, index=True)
+    bio: Mapped[str | None] = mapped_column(String(300), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

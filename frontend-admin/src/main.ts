@@ -4,13 +4,11 @@ import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
 import App from './App.vue'
 import {router} from './router'
-import {useAuthStore} from './stores/auth'
+import {installSessionEvents} from './lib/session-events'
 import './style.css'
 
 const app=createApp(App), pinia=createPinia()
-app.use(pinia).use(router)
-window.addEventListener('blog:unauthorized',()=>{
-  useAuthStore(pinia).reset()
-  if(router.currentRoute.value.name!=='login') void router.replace('/login')
-})
+app.use(pinia)
+installSessionEvents(pinia,router)
+app.use(router)
 app.mount('#app')

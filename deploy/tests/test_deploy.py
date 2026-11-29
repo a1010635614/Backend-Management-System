@@ -54,8 +54,20 @@ class DeploymentTests(unittest.TestCase):
             self.deployment.deploy(self.directory, self.commit)
         self.assertEqual(self.deployment.previous(), previous)
         self.assertEqual([call.args[0].name for call in self.deployment.start.call_args_list], [self.commit, previous_commit])
+        self.assertEqual(self.deployment.start.call_args_list[1].kwargs, {'migrate': False})
         self.assertEqual((self.deployment.root / '.current-release').read_text(), previous_commit)
         self.assertFalse(any('downgrade' in str(call) for call in self.deployment.compose.call_args_list))
+
+    def test_rollback_starts_only_apps_without_old_migrations(self):
+        from unittest.mock import patch
+        release=self.deployment.stage(self.directory,self.commit)
+        with patch('deploy_release.check',return_value={'health':'UP'}):
+            self.deployment.start(release,migrate=False)
+        args=self.deployment.compose.call_args.args
+        self.assertIn('--no-deps',args)
+        self.assertNotIn('migrate',args)
+        self.assertNotIn('postgres',args)
+        self.assertEqual(self.deployment.compose.call_count,1)
 
     def test_success_publishes_source_marker_only_after_health_passes(self):
         def start(release):

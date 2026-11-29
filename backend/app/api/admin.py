@@ -12,6 +12,7 @@ from app.services.storage import asset_ids, asset_view, validate_assets
 
 router = APIRouter(prefix='/api/admin', tags=['后台管理'])
 ADMIN_ROUTES = (
+    {'name': 'profile', 'path': '/profile', 'component': 'Profile', 'title': '个人设置', 'permission': 'profile:write'},
     {'name': 'dashboard', 'path': '/dashboard', 'component': 'Dashboard', 'title': '数据概览', 'permission': 'analytics:read'},
     {'name': 'articles', 'path': '/articles', 'component': 'Articles', 'title': '文章管理', 'permission': 'posts:read'},
     {'name': 'article-new', 'path': '/articles/new', 'component': 'Editor', 'title': '写文章', 'permission': 'posts:write', 'hidden': True},

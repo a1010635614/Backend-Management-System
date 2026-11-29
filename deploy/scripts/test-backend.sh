@@ -10,7 +10,8 @@ redis_server="${REDIS_SERVER_BIN:-$(command -v redis-server)}"
 test -x "$postgres_bin/initdb"
 test -x "$postgres_bin/pg_ctl"
 test -x "$redis_server"
-work=$(mktemp -d /tmp/blog-integration.XXXXXXXX)
+test_tmp=$(realpath "${TMPDIR:-/tmp}")
+work=$(mktemp -d "$test_tmp/blog-integration.XXXXXXXX")
 run_as=()
 if [[ $(id -u) == 0 ]]; then
   chown postgres:postgres "$work"
@@ -23,7 +24,7 @@ cleanup() {
   trap - EXIT
   if [[ -n "$redis_pid" ]]; then kill "$redis_pid" 2>/dev/null || true; wait "$redis_pid" 2>/dev/null || true; fi
   if "$pg_started"; then "${run_as[@]}" "$postgres_bin/pg_ctl" -D "$work/postgres" -m fast -w stop >/dev/null 2>&1 || true; fi
-  if [[ "$(realpath "$work")" == "$work" && "$work" == /tmp/blog-integration.* ]]; then rm -rf -- "$work"; fi
+  if [[ "$(realpath "$work")" == "$work" && "$(dirname "$work")" == "$test_tmp" && "$(basename "$work")" == blog-integration.* ]]; then rm -rf -- "$work"; fi
   exit "$status"
 }
 trap cleanup EXIT

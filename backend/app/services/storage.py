@@ -13,6 +13,7 @@ from app.cdn import signed_cdn_url
 from app.core.config import get_settings
 from app.models import Asset, Post, User
 from app.schemas import UploadInput
+from app.services.profiles import IMAGE_TYPES
 
 ASSET_PATTERN = re.compile(r'\[\[asset:([a-f0-9-]{36})\]\]')
 
@@ -103,7 +104,11 @@ async def download_url(asset_id: str, db: AsyncSession) -> str:
         raise HTTPException(404, '附件不存在')
     published = await db.scalar(select(Post.id).where(Post.status == 'published',
                                Post.content.contains('[[asset:' + asset.id + ']]')).limit(1))
-    if not published:
+    avatar = None
+    if asset.content_type in IMAGE_TYPES:
+        avatar = await db.scalar(select(User.id).where(User.avatar_asset_id == asset.id,
+                                User.id == asset.owner_id, User.is_active.is_(True)).limit(1))
+    if not published and not avatar:
         raise HTTPException(404, '附件尚未公开')
     settings = get_settings()
     if settings.cdn_base_url or settings.cdn_auth_key:

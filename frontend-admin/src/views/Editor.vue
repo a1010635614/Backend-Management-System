@@ -6,9 +6,11 @@ import {ElMessage,ElMessageBox} from 'element-plus'
 import type {FormInstance,FormRules} from 'element-plus'
 import {Upload,Check,Document,Refresh} from '@element-plus/icons-vue'
 import {http,errorMessage} from '../lib/http'
+import {useAuthStore} from '../stores/auth'
 import {renderMarkdown} from '../lib/markdown'
 import type {Attachment,Post} from '../lib/types'
 
+const auth=useAuthStore(), editingSession=auth.token
 const route=useRoute(),router=useRouter(),formRef=ref<FormInstance>(),fileInput=ref<HTMLInputElement>()
 const form=reactive({title:'',summary:'',category:'生活随笔',content:'',status:'draft' as 'draft'|'published'})
 const assets=ref<Attachment[]>([]),previews=ref<Record<string,string>>({}),baseline=ref('')
@@ -64,7 +66,7 @@ async function upload(event:Event){
   }catch(e){ElMessage.error(errorMessage(e))}finally{uploading.value=false}
 }
 function insert(text:string){form.content+=`\n${text}\n`}
-onBeforeRouteLeave(async()=>{if(!dirty.value||saving.value)return true;try{await ElMessageBox.confirm('文章有尚未保存的修改，确定离开？','未保存的修改',{confirmButtonText:'离开',cancelButtonText:'继续编辑',type:'warning'});return true}catch{return false}})
+onBeforeRouteLeave(async()=>{if(!auth.token||auth.token!==editingSession||!dirty.value||saving.value)return true;try{await ElMessageBox.confirm('文章有尚未保存的修改，确定离开？','未保存的修改',{confirmButtonText:'离开',cancelButtonText:'继续编辑',type:'warning'});return true}catch{return false}})
 function beforeUnload(event:BeforeUnloadEvent){if(dirty.value){event.preventDefault();event.returnValue=''}}
 window.addEventListener('beforeunload',beforeUnload)
 onBeforeUnmount(()=>window.removeEventListener('beforeunload',beforeUnload))

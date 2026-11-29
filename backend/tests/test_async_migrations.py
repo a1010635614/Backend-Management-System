@@ -47,6 +47,7 @@ async def test_upgrade_preserves_legacy_articles_users_and_attachments(isolated)
                             host='127.0.0.1', port=int(dsn.split(':')[-1].split('/')[0]))
     legacy = await asyncio.to_thread(client.fingerprint, legacy_data=True)
     await migrate('upgrade', 'head')
+
     await migrate('check')
     assert await asyncio.to_thread(client.fingerprint, legacy_data=True) == legacy
     connection = await asyncpg.connect(dsn)
@@ -66,3 +67,39 @@ async def test_upgrade_preserves_legacy_articles_users_and_attachments(isolated)
     finally:
         await connection.close()
     await migrate('upgrade', 'head')
+
+
+async def test_0004_upgrade_downgrade_preserves_0003_data(isolated):
+    url = os.environ['UPGRADE_DATABASE_URL']
+    assert re.fullmatch(r'postgresql\+asyncpg://blog_test@127\.0\.0\.1:[0-9]+/upgradecheck', url)
+    env = {**os.environ, 'DATABASE_URL': url}
+    async def migrate(*args):
+        result = await asyncio.to_thread(subprocess.run, [sys.executable, '-m', 'alembic', *args],
+            cwd=Path(__file__).resolve().parents[1], env=env, capture_output=True, timeout=30)
+        assert result.returncode == 0, (result.stdout + result.stderr).decode(errors='replace')
+    await migrate('upgrade', 'head')
+    await migrate('downgrade', '0003')
+    connection = await asyncpg.connect(url.replace('postgresql+asyncpg://', 'postgresql://', 1))
+    try:
+        identifier = await connection.fetchval("INSERT INTO users(email,role) VALUES('profile-migration@example.com','editor') RETURNING id")
+    finally:
+        await connection.close()
+    await migrate('upgrade', '0004')
+    await migrate('check')
+    connection = await asyncpg.connect(url.replace('postgresql+asyncpg://', 'postgresql://', 1))
+    try:
+        row = await connection.fetchrow('SELECT * FROM users WHERE id=$1', identifier)
+        assert row['email'] == 'profile-migration@example.com' and row['role'] == 'editor'
+        assert row['nickname'] is row['avatar_asset_id'] is row['bio'] is None
+        await connection.execute("UPDATE users SET nickname='迁移测试',bio='简介' WHERE id=$1", identifier)
+    finally:
+        await connection.close()
+    await migrate('downgrade', '0003')
+    connection = await asyncpg.connect(url.replace('postgresql+asyncpg://', 'postgresql://', 1))
+    try:
+        row = await connection.fetchrow('SELECT * FROM users WHERE id=$1', identifier)
+        assert row['email'] == 'profile-migration@example.com' and 'nickname' not in row
+    finally:
+        await connection.close()
+    await migrate('upgrade', 'head')
+    await migrate('check')

@@ -12,6 +12,7 @@ import tempfile
 import time
 
 from database_tools import DatabaseError, PostgresClient, file_digest, write_json
+from schema import DATABASE_SCHEMAS
 
 DEFAULT_IMAGE = 'public.ecr.aws/docker/library/postgres:16.15-bookworm'
 
@@ -25,7 +26,7 @@ def metadata_for(archive):
     if (not isinstance(metadata, dict) or metadata.get('format') != 1 or metadata.get('archive') != path.name or
             not re.fullmatch('[a-f0-9]{64}', str(metadata.get('sha256', ''))) or
             type(metadata.get('bytes')) is not int or metadata['bytes'] != path.stat().st_size or
-            metadata.get('schema') not in (None, '0001', '0002', '0003') or
+            metadata.get('schema') not in (None, *DATABASE_SCHEMAS) or
             file_digest(path) != metadata['sha256']):
         raise DatabaseError('Backup and metadata do not match')
     return metadata

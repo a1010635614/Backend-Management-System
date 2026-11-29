@@ -6,6 +6,7 @@ from app.core.cache import rate_limit
 from app.core.database import get_db
 from app.models import Asset, Post
 from app.services.storage import asset_ids, asset_view
+from app.services.profiles import DEFAULT_AUTHOR, public_authors
 
 router = APIRouter(prefix='/api', tags=['博客'])
 
@@ -32,7 +33,9 @@ async def posts(page: int = Query(1, ge=1), page_size: int = Query(9, ge=1, le=5
     total = await db.scalar(select(func.count()).select_from(Post).where(*filters))
     rows = (await db.scalars(select(Post).where(*filters).order_by(Post.created_at.desc(), Post.id.desc())
                              .offset((page - 1) * page_size).limit(page_size))).all()
-    return {'items': [post_view(post) for post in rows], 'total': total, 'page': page, 'pageSize': page_size}
+    authors = await public_authors(rows, db)
+    return {'items': [{**post_view(post), 'author': authors.get(post.author_id, DEFAULT_AUTHOR)} for post in rows],
+            'total': total, 'page': page, 'pageSize': page_size}
 
 
 @router.get('/categories')
@@ -49,7 +52,9 @@ async def detail(post_id: int, db: AsyncSession = Depends(get_db)):
         raise HTTPException(404, '文章不存在')
     ids = asset_ids(post.content)
     assets = (await db.scalars(select(Asset).where(Asset.id.in_(ids), Asset.state == 'ready'))).all() if ids else []
-    return {**post_view(post, True), 'attachments': [asset_view(asset) for asset in assets]}
+    authors = await public_authors([post], db)
+    return {**post_view(post, True), 'author': authors.get(post.author_id, DEFAULT_AUTHOR),
+            'attachments': [asset_view(asset) for asset in assets]}
 
 
 @router.post('/posts/{post_id}/view', status_code=202)

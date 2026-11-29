@@ -8,7 +8,7 @@ from remote import ROOT,ssh_arguments
 
 
 def main():
-    names=('artifact.py','receive.py','flow_host.py','verify_flow.py')
+    names=('artifact.py','schema.py','receive.py','flow_host.py','verify_flow.py')
     files={name:(ROOT/'deploy/scripts'/name).read_bytes() for name in names}
     expected={name:hashlib.sha256(value).hexdigest() for name,value in files.items()}
     source=r'''import base64,hashlib,json,os,subprocess,sys,tempfile

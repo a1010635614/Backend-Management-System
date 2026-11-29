@@ -19,11 +19,11 @@ beforeEach(async()=>{
   // Vitest uses its own base URL; emulate the production /admin/ mount explicitly.
   vi.stubEnv('BASE_URL','/admin/')
   vi.spyOn(window,'scrollTo').mockImplementation(()=>{})
-  sessionStorage.clear()
+  localStorage.clear()
   window.history.replaceState({},'', '/admin/')
   const {createPinia,setActivePinia}=await import('pinia')
   setActivePinia(createPinia())
-  profile={id:1,email:'admin@example.com',role:'admin',permissions:['analytics:read','posts:read','posts:write','users:manage']}
+  profile={id:1,email:'admin@example.com',role:'admin',nickname:null,avatar_asset_id:null,bio:null,permissions:['analytics:read','posts:read','posts:write','users:manage']}
   expired=false
   requests=[]
   const {AxiosError}=await import('axios')
@@ -49,13 +49,13 @@ beforeEach(async()=>{
 
 afterEach(()=>{
   router?.options.history.destroy()
-  sessionStorage.clear()
+  localStorage.clear()
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
 })
 
 function session() {
-  sessionStorage.setItem('blog-token','admin-fixture-token')
+  localStorage.setItem('blog-token','admin-fixture-token')
   auth.token='admin-fixture-token'
 }
 
@@ -81,7 +81,7 @@ describe('后台动态路由与真实认证状态协作',{timeout:15_000},()=>{
   })
 
   it('编辑可进入文章管理，但不会注册管理员用户路由',async()=>{
-    profile={id:2,email:'editor@example.com',role:'editor',permissions:['posts:read','posts:write']}
+    profile={id:2,email:'editor@example.com',role:'editor',nickname:null,avatar_asset_id:null,bio:null,permissions:['posts:read','posts:write']}
     session()
     await router.push('/articles')
     expect(router.currentRoute.value.name).toBe('articles')
@@ -93,7 +93,7 @@ describe('后台动态路由与真实认证状态协作',{timeout:15_000},()=>{
   })
 
   it('普通用户菜单为空时进入无权限页面，不循环重定向或加载管理路由',async()=>{
-    profile={id:3,email:'viewer@example.com',role:'viewer',permissions:[]}
+    profile={id:3,email:'viewer@example.com',role:'viewer',nickname:null,avatar_asset_id:null,bio:null,permissions:[]}
     session()
     await router.push('/')
     expect(router.currentRoute.value.name).toBe('forbidden')
@@ -109,15 +109,15 @@ describe('后台动态路由与真实认证状态协作',{timeout:15_000},()=>{
     expect(router.hasRoute('users')).toBe(true)
     await auth.logout()
     expect(router.hasRoute('users')).toBe(false)
-    expect(sessionStorage.getItem('blog-token')).toBeNull()
+    expect(localStorage.getItem('blog-token')).toBeNull()
     expect(auth.user).toBeNull()
-    profile={id:2,email:'editor@example.com',role:'editor',permissions:['posts:read','posts:write']}
+    profile={id:2,email:'editor@example.com',role:'editor',nickname:null,avatar_asset_id:null,bio:null,permissions:['posts:read','posts:write']}
     await auth.login(profile.email,'123456')
     await router.push('/users?changed=editor')
     expect(router.currentRoute.value.name).toBe('not-found')
     expect(router.hasRoute('users')).toBe(false)
     expect(auth.user?.role).toBe('editor')
-    expect(sessionStorage.getItem('blog-token')).toBe('editor-fixture-token')
+    expect(localStorage.getItem('blog-token')).toBe('editor-fixture-token')
   })
 
   it('会话初始化收到401时触发失效事件并回登录页，不保留权限状态',async()=>{
@@ -127,7 +127,7 @@ describe('后台动态路由与真实认证状态协作',{timeout:15_000},()=>{
     await router.push('/dashboard')
     expect(router.currentRoute.value.name).toBe('login')
     expect(router.currentRoute.value.query.redirect).toBe('/dashboard')
-    expect(sessionStorage.getItem('blog-token')).toBeNull()
+    expect(localStorage.getItem('blog-token')).toBeNull()
     expect(auth.token).toBe('')
     expect(auth.user).toBeNull()
     expect(auth.routes).toEqual([])

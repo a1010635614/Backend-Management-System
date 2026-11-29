@@ -9,6 +9,7 @@ import re
 import subprocess
 import tempfile
 import threading
+from schema import DATABASE_SCHEMAS
 
 TABLE_KEYS = {'users': 'id', 'posts': 'id', 'assets': 'id', 'analytics_events': 'id',
               'email_codes': 'id', 'alembic_version': 'version_num'}
@@ -79,7 +80,7 @@ class PostgresClient:
                 return None
             raise DatabaseError('An application schema marker is missing')
         value = self.query('SELECT version_num FROM public.alembic_version;')
-        if value not in ('0001', '0002', '0003'):
+        if value not in DATABASE_SCHEMAS:
             raise DatabaseError('Unexpected schema revision')
         return value
 
@@ -93,7 +94,7 @@ class PostgresClient:
             if legacy_data and table == 'alembic_version': continue
             projection = 'to_jsonb(t)'
             if legacy_data and table == 'users':
-                projection += " - ARRAY['role','is_active']"
+                projection += " - ARRAY['role','is_active','nickname','avatar_asset_id','bio']"
             elif legacy_data and table == 'posts':
                 projection += " - ARRAY['status','author_id','updated_at']"
             sql = ("SET timezone='UTC'; SET statement_timeout='60s'; SET lock_timeout='10s'; "

@@ -13,9 +13,15 @@ from app.core.database import get_db
 from app.models import User
 
 bearer = HTTPBearer(auto_error=False)
+
+
+def session_error(detail: str) -> HTTPException:
+    return HTTPException(401, detail, headers={'WWW-Authenticate': 'Bearer', 'X-Session-Invalid': '1'})
+
+
 PERMISSIONS = {
-    'admin': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'analytics:read', 'users:manage'},
-    'editor': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'analytics:read'},
+    'admin': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'analytics:read', 'users:manage', 'profile:write'},
+    'editor': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'analytics:read', 'profile:write'},
     'viewer': set(),
 }
 
@@ -35,7 +41,7 @@ def issue_token(user: User) -> str:
 async def current_user(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
                        db: AsyncSession = Depends(get_db)) -> User:
     if not credentials:
-        raise HTTPException(401, '请先登录', headers={'WWW-Authenticate': 'Bearer'})
+        raise session_error('请先登录')
     settings = get_settings()
     try:
         payload = jwt.decode(credentials.credentials, settings.jwt_secret, algorithms=['HS256'],
@@ -44,15 +50,15 @@ async def current_user(request: Request, credentials: HTTPAuthorizationCredentia
         if not isinstance(payload['jti'], str) or len(payload['jti']) != 48:
             raise ValueError('Invalid token identifier')
     except (jwt.PyJWTError, ValueError, TypeError):
-        raise HTTPException(401, '登录已失效') from None
+        raise session_error('登录已失效') from None
     try:
         if await request.app.state.redis.exists('blog:revoked:' + payload['jti']):
-            raise HTTPException(401, '登录已退出')
+            raise session_error('登录已退出')
     except RedisError:
         raise HTTPException(503, '会话验证暂不可用') from None
     user = await db.scalar(select(User).where(User.id == user_id))
     if not user or not user.is_active:
-        raise HTTPException(401, '账号不可用')
+        raise session_error('账号不可用')
     request.state.token_claims = payload
     return user
 

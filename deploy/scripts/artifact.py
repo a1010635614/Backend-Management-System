@@ -6,13 +6,16 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import tarfile
+from schema import CURRENT_SCHEMA, RELEASE_SCHEMAS
 
 ROOTS = ('backend/app/', 'backend/alembic/', 'frontend-web/dist/', 'frontend-admin/dist/',
          'deploy/docker/', 'deploy/nginx/', 'deploy/scripts/')
 FILES = ('backend/alembic.ini', 'backend/requirements.txt', '.env.example', 'docker-compose.yml')
-REQUIRED = ('backend/app/main.py', 'backend/alembic/env.py', 'backend/alembic.ini', 'backend/requirements.txt',
+LEGACY_REQUIRED = ('backend/app/main.py', 'backend/alembic/env.py', 'backend/alembic.ini', 'backend/requirements.txt',
             'frontend-web/dist/index.html', 'frontend-admin/dist/index.html',
             'deploy/docker/docker-compose.yml', 'deploy/scripts/deploy.sh')
+PROFILE_MIGRATION = 'backend/alembic/versions/0004_user_profile.py'
+REQUIRED = (*LEGACY_REQUIRED, PROFILE_MIGRATION)
 MAX_FILE = 50 * 1024 * 1024
 MAX_TOTAL = 200 * 1024 * 1024
 MAX_FILES = 5000
@@ -93,7 +96,7 @@ def package(root, commit, output=None):
     sha = digest(archive)
     archive.with_suffix('.gz.sha256').write_text(sha + '  ' + archive.name + '\n', encoding='utf-8')
     manifest = {'format': 2, 'stack': 'compose', 'commit': commit, 'archive': archive.name,
-                'sha256': sha, 'entrypoint': 'deploy/scripts/deploy.sh', 'schema_revision': '0003'}
+                'sha256': sha, 'entrypoint': 'deploy/scripts/deploy.sh', 'schema_revision': CURRENT_SCHEMA}
     (output / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True) + '\n', encoding='utf-8')
     verify(output, commit)
     return output
@@ -109,9 +112,11 @@ def verify(directory, commit):
     if not isinstance(manifest, dict):
         raise ArtifactError('Manifest must be an object')
     expected = {'format': 2, 'stack': 'compose', 'commit': commit,
-                'archive': 'blog-' + commit + '.tar.gz', 'entrypoint': 'deploy/scripts/deploy.sh', 'schema_revision': '0003'}
+                'archive': 'blog-' + commit + '.tar.gz', 'entrypoint': 'deploy/scripts/deploy.sh'}
     if any(manifest.get(key) != value for key, value in expected.items()):
         raise ArtifactError('Manifest does not match expected source and format')
+    if manifest.get('schema_revision') not in RELEASE_SCHEMAS:
+        raise ArtifactError('Unsupported release schema')
     if not re.fullmatch(r'[a-f0-9]{64}', str(manifest.get('sha256', ''))):
         raise ArtifactError('Invalid artifact digest')
     archive = directory / manifest['archive']
@@ -131,8 +136,11 @@ def verify(directory, commit):
             found.add(member.name); total += member.size
             if len(found) > MAX_FILES or total > MAX_TOTAL:
                 raise ArtifactError('Unpacked release exceeds limits')
-    if not set(REQUIRED) <= found:
+    required = REQUIRED if manifest['schema_revision'] == '0004' else LEGACY_REQUIRED
+    if not set(required) <= found:
         raise ArtifactError('Release package is incomplete')
+    if manifest['schema_revision'] == '0003' and PROFILE_MIGRATION in found:
+        raise ArtifactError('Release schema does not match its migration inventory')
     return manifest
 
 
