@@ -1,8 +1,29 @@
 import {describe,expect,it} from 'vitest'
 import {renderMarkdown} from './markdown'
+import {renderDocument} from './markdown'
 
 function parse(source:string){return new DOMParser().parseFromString(source,'text/html').body}
 describe('Markdown rendering security',()=>{
+  it.each(['py','js','ts','sh','shell','html','yml'])('白名单别名 %s 正确高亮且代码中的HTML不执行',alias=>{
+    const sample=alias==='html'?'<script onerror="alert(1)">x</script>':alias==='yml'?'name: "value"':'const value = "hello"; # comment'
+    const output=parse(renderMarkdown('```'+alias+'\n'+sample+'\n```'))
+    expect(output.querySelector('code')?.className).toContain('hljs');expect(output.querySelector('span[class^="hljs-"]')).not.toBeNull()
+    expect(output.querySelector('script,[onerror],[onclick],a[href^="javascript:"]')).toBeNull()
+    expect(output.querySelector('code')?.textContent).toContain(sample)
+  })
+  it('中文、重复及危险标题生成稳定唯一锚点，目录只有纯文本',()=>{
+    const source='## 中文标题\n### 中文标题\n## 中文标题-2\n## constructor\n## <img src=x onerror=alert(1)>\n## [坏](javascript:alert(1))'
+    const first=renderDocument(source),second=renderDocument(source)
+    expect(first.toc).toEqual(second.toc);expect(new Set(first.toc.map(item=>item.id)).size).toBe(first.toc.length)
+    expect(first.toc.every(item=>item.id.startsWith('section-'))).toBe(true)
+    const output=parse(first.html);expect(output.querySelectorAll('h2[id],h3[id]')).toHaveLength(first.toc.length)
+    expect(output.querySelector('img[onerror],script,[onclick],a[href^="javascript:"]')).toBeNull()
+  })
+  it('未知或超长围栏安全降级，恶意语言名不能成为属性',()=>{
+    const source='<img src=x onerror=alert(1)>'
+    const output=parse(renderMarkdown('```unknown" onclick="alert(1)\n'+source+'\n```\n```py\n'+ 'x'.repeat(50001)+'\n```'))
+    expect(output.querySelector('img,[onclick],[onerror]')).toBeNull();expect(output.querySelector('code')?.textContent).toContain(source)
+  })
   it('renders real Markdown structure while blocking raw HTML and active links',()=>{
     const output=parse(renderMarkdown('# 标题\n\n**加粗**\n\n<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[危险链接](javascript:alert(1))'))
     expect(output.querySelector('h1')?.textContent).toBe('标题')

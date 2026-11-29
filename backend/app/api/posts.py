@@ -6,7 +6,7 @@ from app.core.cache import rate_limit
 from app.core.database import get_db
 from app.models import Asset, Category, Post
 from app.services.categories import category_list
-from app.services.writing import category_names
+from app.services.public_posts import archive, category_fields, neighbors, public_categories
 from app.services.storage import asset_ids, asset_view
 from app.services.profiles import DEFAULT_AUTHOR, public_authors
 
@@ -27,25 +27,33 @@ def post_view(post: Post, detail=False, names=None) -> dict:
 @router.get('/posts')
 async def posts(page: int = Query(1, ge=1), page_size: int = Query(9, ge=1, le=50),
                 q: str = Query('', max_length=100), category: str = Query('', max_length=60),
+                category_slug: str = Query('', max_length=60),
                 db: AsyncSession = Depends(get_db)):
     filters = [Post.status == 'published']
     if q.strip():
         pattern = '%' + q.strip().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
         filters.append(Post.title.ilike(pattern, escape='\\') | Post.summary.ilike(pattern, escape='\\'))
-    if category:
-        filters.append(Post.category_id.in_(select(Category.id).where(Category.name == category)))
+    if category.strip():
+        filters.append(Post.category_id.in_(select(Category.id).where(Category.name == category.strip())))
+    if category_slug.strip():
+        filters.append(Post.category_id.in_(select(Category.id).where(Category.slug == category_slug.strip().lower())))
     total = await db.scalar(select(func.count()).select_from(Post).where(*filters))
     rows = (await db.scalars(select(Post).where(*filters).order_by(Post.created_at.desc(), Post.id.desc())
                              .offset((page - 1) * page_size).limit(page_size))).all()
     authors = await public_authors(rows, db)
-    names = await category_names(rows, db)
-    return {'items': [{**post_view(post, names=names), 'author': authors.get(post.author_id, DEFAULT_AUTHOR)} for post in rows],
+    classifications = await public_categories(rows, db)
+    return {'items': [{**post_view(post), **category_fields(post, classifications), 'author': authors.get(post.author_id, DEFAULT_AUTHOR)} for post in rows],
             'total': total, 'page': page, 'pageSize': page_size}
 
 
 @router.get('/categories')
 async def categories(db: AsyncSession = Depends(get_db)):
     return await category_list(db, public=True)
+
+
+@router.get('/posts/archive')
+async def post_archive(db: AsyncSession = Depends(get_db)):
+    return await archive(db)
 
 
 @router.get('/posts/{post_id}')
@@ -56,8 +64,9 @@ async def detail(post_id: int, db: AsyncSession = Depends(get_db)):
     ids = asset_ids(post.content)
     assets = (await db.scalars(select(Asset).where(Asset.id.in_(ids), Asset.state == 'ready'))).all() if ids else []
     authors = await public_authors([post], db)
-    names = await category_names([post], db)
-    return {**post_view(post, True, names), 'author': authors.get(post.author_id, DEFAULT_AUTHOR),
+    classifications = await public_categories([post], db)
+    return {**post_view(post, True), **category_fields(post, classifications),
+            **await neighbors(post, db), 'author': authors.get(post.author_id, DEFAULT_AUTHOR),
             'attachments': [asset_view(asset) for asset in assets]}
 
 
