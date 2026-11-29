@@ -6,11 +6,11 @@ import tarfile
 import tempfile
 import unittest
 import subprocess
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 import artifact
-from database_tools import DatabaseError, PostgresClient, file_digest
+from database_tools import DatabaseError,PostgresClient,file_digest
 from restore_drill import metadata_for
 
 
@@ -19,49 +19,64 @@ class SchemaCompatibilityTests(unittest.TestCase):
         scripts=Path(__file__).resolve().parents[1]/'scripts'
         with tempfile.TemporaryDirectory() as directory:
             target=Path(directory)
-            for name in ('artifact.py','schema.py','receive.py','flow_host.py','verify_flow.py'):
-                (target/name).write_bytes((scripts/name).read_bytes())
-            program="import sys;sys.path.insert(0,sys.argv[1]);import artifact,receive;assert artifact.RELEASE_SCHEMAS==('0003','0004')"
+            for name in ('artifact.py','schema.py','receive.py','flow_host.py','verify_flow.py'):(target/name).write_bytes((scripts/name).read_bytes())
+            program="import sys;sys.path.insert(0,sys.argv[1]);import artifact,receive;assert artifact.RELEASE_SCHEMAS==('0003','0004','0005')"
             result=subprocess.run([sys.executable,'-I','-c',program,str(target)],cwd=target,capture_output=True,text=True,timeout=15)
             self.assertEqual(result.returncode,0,result.stderr)
 
     def test_database_revision_accepts_old_and_new_but_rejects_unknown(self):
-        client = PostgresClient([], 'fixture', 'fixture')
-        for revision in ('0003','0004'):
-            client.query = Mock(side_effect=['alembic_version', revision])
-            self.assertEqual(client.revision(), revision)
-        client.query = Mock(side_effect=['alembic_version', '0005'])
-        with self.assertRaises(DatabaseError): client.revision()
+        client=PostgresClient([],'fixture','fixture')
+        for revision in ('0001','0002','0003','0004','0005'):
+            client.query=Mock(side_effect=['alembic_version',revision]);self.assertEqual(client.revision(),revision)
+        client.query=Mock(side_effect=['alembic_version','0006'])
+        with self.assertRaises(DatabaseError):client.revision()
 
-    def test_restore_metadata_accepts_0003_and_0004(self):
+    def test_restore_metadata_accepts_0003_0004_and_0005(self):
         with tempfile.TemporaryDirectory() as directory:
-            archive = Path(directory).resolve() / 'fixture.dump'; archive.write_bytes(b'fixture archive bytes')
-            for revision in ('0003','0004'):
-                record = {'format':1,'archive':archive.name,'bytes':archive.stat().st_size,
-                          'sha256':file_digest(archive),'schema':revision}
-                archive.with_suffix('.dump.json').write_text(json.dumps(record))
-                self.assertEqual(metadata_for(archive)['schema'], revision)
+            archive=Path(directory).resolve()/'fixture.dump';archive.write_bytes(b'fixture archive bytes')
+            for revision in ('0003','0004','0005'):
+                record={'format':1,'archive':archive.name,'bytes':archive.stat().st_size,'sha256':file_digest(archive),'schema':revision}
+                archive.with_suffix('.dump.json').write_text(json.dumps(record));self.assertEqual(metadata_for(archive)['schema'],revision)
 
-    def test_artifact_accepts_real_0003_inventory_and_current_0004(self):
+    def test_all_migration_inventories_and_schema_mismatch_rejections(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / 'source'
-            for name in artifact.ROOTS: (root/name).mkdir(parents=True)
+            root=Path(directory)/'source'
+            for name in artifact.ROOTS:(root/name).mkdir(parents=True)
             for name in (*artifact.FILES,*artifact.REQUIRED):
                 path=root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('# fixture')
             output=artifact.package(root,'a'*40,Path(directory)/'artifacts')
-            self.assertEqual(artifact.verify(output,'a'*40)['schema_revision'],'0004')
+            self.assertEqual(artifact.verify(output,'a'*40)['schema_revision'],'0005')
             archive=output/('blog-'+'a'*40+'.tar.gz')
-            with tarfile.open(archive) as source:
-                members=[(member,source.extractfile(member).read()) for member in source if member.name!=artifact.PROFILE_MIGRATION]
-            with tarfile.open(archive,'w:gz') as target:
-                for member,content in members: target.addfile(member,io.BytesIO(content))
-            manifest=json.loads((output/'manifest.json').read_text())
-            manifest.update(schema_revision='0003',sha256=file_digest(archive))
-            (output/'manifest.json').write_text(json.dumps(manifest))
-            (output/(archive.name+'.sha256')).write_text(manifest['sha256']+'  '+archive.name+'\n')
-            self.assertEqual(artifact.verify(output,'a'*40)['schema_revision'],'0003')
-            manifest['schema_revision']='0004';(output/'manifest.json').write_text(json.dumps(manifest))
-            with self.assertRaises(artifact.ArtifactError): artifact.verify(output,'a'*40)
+            with tarfile.open(archive) as source: all_members=[(member,source.extractfile(member).read()) for member in source]
+            for inventory_revision in ('0003','0004','0005'):
+                exclusions={artifact.ADMIN_CORE_MIGRATION} if inventory_revision=='0004' else ({artifact.ADMIN_CORE_MIGRATION,artifact.PROFILE_MIGRATION} if inventory_revision=='0003' else set())
+                with tarfile.open(archive,'w:gz') as target:
+                    for member,content in all_members:
+                        if member.name not in exclusions:target.addfile(member,io.BytesIO(content))
+                manifest=json.loads((output/'manifest.json').read_text());manifest['sha256']=file_digest(archive)
+                (output/(archive.name+'.sha256')).write_text(manifest['sha256']+'  '+archive.name+'\n')
+                for declared in ('0003','0004','0005'):
+                    manifest['schema_revision']=declared;(output/'manifest.json').write_text(json.dumps(manifest))
+                    if declared==inventory_revision:self.assertEqual(artifact.verify(output,'a'*40)['schema_revision'],declared)
+                    else:
+                        with self.assertRaises(artifact.ArtifactError):artifact.verify(output,'a'*40)
+
+    def test_fingerprint_table_selection_is_revision_aware(self):
+        # No psql process is spawned: an empty canonical stream is enough to
+        # assert both full recovery coverage and historical projection rules.
+        client=PostgresClient([],'fixture','fixture')
+        class Empty:
+            def __init__(self,*args,**kwargs):self.stdout=io.BytesIO();self.args=args[0]
+            def wait(self,**kwargs):return 0
+            def poll(self):return 0
+            def kill(self):pass
+        for revision in ('0003','0004','0005'):
+            client.revision=Mock(return_value=revision)
+            with patch('database_tools.subprocess.Popen',side_effect=Empty):
+                tables=client.fingerprint();legacy=client.fingerprint(legacy_data=True)
+            self.assertEqual('categories' in tables,revision=='0005')
+            self.assertEqual('site_settings' in tables,revision=='0005')
+            self.assertNotIn('categories',legacy);self.assertNotIn('site_settings',legacy)
 
 
-if __name__ == '__main__': unittest.main()
+if __name__=='__main__':unittest.main()

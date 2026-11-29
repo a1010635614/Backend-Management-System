@@ -153,7 +153,7 @@ class Deployment:
             self.compose(release, 'rm', '-s', '-f', 'migrate', capture=True)
             self.compose(release, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
         else:
-            # An older Alembic image cannot interpret 0004. Restore only the
+            # An older Alembic image cannot interpret newer revisions. Restore only the
             # compatible application containers, keeping the upgraded DB intact.
             self.compose(release, 'up', '-d', '--no-build', '--pull', 'never', '--wait',
                          '--wait-timeout', '180', '--no-deps',

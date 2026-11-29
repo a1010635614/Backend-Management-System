@@ -7,6 +7,8 @@ const menus: AdminRoute[] = [
   {name:'articles',path:'/articles',component:'Articles',title:'文章',permission:'posts:read'},
   {name:'article-edit',path:'/articles/:id/edit',component:'Editor',title:'编辑',permission:'posts:write',hidden:true},
   {name:'users',path:'/users',component:'Users',title:'用户',permission:'users:manage'},
+  {name:'categories',path:'/categories',component:'Categories',title:'分类管理',permission:'categories:manage'},
+  {name:'site-settings',path:'/site-settings',component:'SiteSettings',title:'站点设置',permission:'site:manage'},
 ]
 let router: Router
 let auth: ReturnType<(typeof import('../stores/auth'))['useAuthStore']>
@@ -23,7 +25,7 @@ beforeEach(async()=>{
   window.history.replaceState({},'', '/admin/')
   const {createPinia,setActivePinia}=await import('pinia')
   setActivePinia(createPinia())
-  profile={id:1,email:'admin@example.com',role:'admin',nickname:null,avatar_asset_id:null,bio:null,permissions:['analytics:read','posts:read','posts:write','users:manage']}
+  profile={id:1,email:'admin@example.com',role:'admin',nickname:null,avatar_asset_id:null,bio:null,permissions:['analytics:read','posts:read','posts:write','users:manage','categories:manage','site:manage']}
   expired=false
   requests=[]
   const {AxiosError}=await import('axios')
@@ -60,6 +62,12 @@ function session() {
 }
 
 describe('后台动态路由与真实认证状态协作',{timeout:15_000},()=>{
+  it.each(['/categories','/site-settings'])('新管理页%s只对管理员注册，切换编辑账号后移除',async path=>{
+    session();await router.push(path);expect(router.currentRoute.value.name).not.toBe('not-found')
+    await auth.logout();profile={...profile,id:2,role:'editor',permissions:['posts:read','posts:write','categories:read']}
+    await auth.login(profile.email,'123456');await router.push(path+'?editor=1')
+    expect(router.currentRoute.value.name).toBe('not-found');expect(router.hasRoute('categories')).toBe(false);expect(router.hasRoute('site-settings')).toBe(false)
+  })
   it('匿名深链接跳转登录并保留站内目标，不请求管理接口',async()=>{
     await router.push('/articles/42/edit')
     expect(router.currentRoute.value.name).toBe('login')

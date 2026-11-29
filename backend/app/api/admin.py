@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from typing import Literal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -6,9 +7,10 @@ from app.api.posts import post_view
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import current_user, permissions, require
-from app.models import Asset, Post, User
-from app.schemas import PostInput, UserUpdate
+from app.models import Asset, Category, Post, User
+from app.schemas import PostInput, PostStatusInput, UserUpdate
 from app.services.storage import asset_ids, asset_view, validate_assets
+from app.services.writing import category_names, category_values, reading_minutes, validate_cover
 
 router = APIRouter(prefix='/api/admin', tags=['后台管理'])
 ADMIN_ROUTES = (
@@ -18,6 +20,8 @@ ADMIN_ROUTES = (
     {'name': 'article-new', 'path': '/articles/new', 'component': 'Editor', 'title': '写文章', 'permission': 'posts:write', 'hidden': True},
     {'name': 'article-edit', 'path': '/articles/:id/edit', 'component': 'Editor', 'title': '编辑文章', 'permission': 'posts:write', 'hidden': True},
     {'name': 'users', 'path': '/users', 'component': 'Users', 'title': '用户与权限', 'permission': 'users:manage'},
+    {'name': 'categories', 'path': '/categories', 'component': 'Categories', 'title': '分类管理', 'permission': 'categories:manage'},
+    {'name': 'site-settings', 'path': '/site-settings', 'component': 'SiteSettings', 'title': '站点设置', 'permission': 'site:manage'},
 )
 
 
@@ -34,12 +38,25 @@ def own_post(post: Post, user: User):
 
 @router.get('/posts')
 async def list_posts(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                     status: Literal['draft', 'published'] | None = None,
+                     category_id: int | None = Query(None, gt=0), category: str = Query('', max_length=40),
+                     q: str = Query('', max_length=100),
                      user: User = Depends(require('posts:read')), db: AsyncSession = Depends(get_db)):
     filters = [] if user.role == 'admin' else [Post.author_id == user.id]
+    if status:
+        filters.append(Post.status == status)
+    if category_id is not None:
+        filters.append(Post.category_id == category_id)
+    if category.strip():
+        filters.append(Post.category_id.in_(select(Category.id).where(Category.name == category.strip())))
+    if q.strip():
+        pattern = '%' + q.strip().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+        filters.append(Post.title.ilike(pattern, escape='\\') | Post.summary.ilike(pattern, escape='\\'))
     total = await db.scalar(select(func.count()).select_from(Post).where(*filters))
     rows = (await db.scalars(select(Post).where(*filters).order_by(Post.updated_at.desc(), Post.id.desc())
                              .offset((page - 1) * page_size).limit(page_size))).all()
-    return {'items': [post_view(post) for post in rows], 'total': total, 'page': page, 'pageSize': page_size}
+    names = await category_names(rows, db)
+    return {'items': [post_view(post, names=names) for post in rows], 'total': total, 'page': page, 'pageSize': page_size}
 
 
 @router.get('/posts/{post_id}')
@@ -50,33 +67,64 @@ async def get_post(post_id: int, user: User = Depends(require('posts:read')), db
     own_post(post, user)
     ids = asset_ids(post.content)
     assets = (await db.scalars(select(Asset).where(Asset.id.in_(ids), Asset.state == 'ready'))).all() if ids else []
-    return {**post_view(post, True), 'attachments': [asset_view(asset) for asset in assets]}
+    cover = await db.get(Asset, post.cover_asset_id) if post.cover_asset_id else None
+    return {**post_view(post, True, await category_names([post], db)), 'attachments': [asset_view(asset) for asset in assets],
+            'cover': asset_view(cover) if cover and cover.state == 'ready' else None}
 
 
 @router.post('/posts', status_code=201)
 async def create_post(body: PostInput, user: User = Depends(require('posts:write')), db: AsyncSession = Depends(get_db)):
+    classification = await category_values(body, db, creating=True)
     await validate_assets(body.content, user, db)
-    post = Post(**body.model_dump(), author_id=user.id, read_minutes=max(1, len(body.content) // 500))
+    cover = str(body.cover_asset_id) if body.cover_asset_id else None
+    await validate_cover(cover, user, db)
+    minutes = reading_minutes(body.content)
+    post = Post(**body.model_dump(exclude={'category', 'category_id', 'cover_asset_id'}), **classification,
+                cover_asset_id=cover, author_id=user.id, read_minutes=minutes, reading_time_minutes=minutes)
     db.add(post)
     await db.commit()
     await db.refresh(post)
-    return post_view(post, True)
+    return post_view(post, True, await category_names([post], db))
 
 
 @router.put('/posts/{post_id}')
 async def edit_post(post_id: int, body: PostInput, user: User = Depends(require('posts:write')),
                     db: AsyncSession = Depends(get_db)):
-    post = await db.scalar(select(Post).where(Post.id == post_id).with_for_update())
+    post = await db.get(Post, post_id)
+    if not post:
+        raise HTTPException(404, '文章不存在')
+    own_post(post, user)
+    classification = await category_values(body, db)
+    post = await db.scalar(select(Post).where(Post.id == post_id).with_for_update().execution_options(populate_existing=True))
     if not post:
         raise HTTPException(404, '文章不存在')
     own_post(post, user)
     await validate_assets(body.content, user, db)
-    for key, value in body.model_dump().items():
+    cover = (str(body.cover_asset_id) if body.cover_asset_id else None) if 'cover_asset_id' in body.model_fields_set else post.cover_asset_id
+    await validate_cover(cover, user, db)
+    for key, value in {**body.model_dump(exclude={'category', 'category_id', 'cover_asset_id'}), **classification, 'cover_asset_id': cover}.items():
         setattr(post, key, value)
-    post.read_minutes = max(1, len(post.content) // 500)
+    post.read_minutes = post.reading_time_minutes = reading_minutes(post.content)
     await db.commit()
     await db.refresh(post)
-    return post_view(post, True)
+    return post_view(post, True, await category_names([post], db))
+
+
+@router.patch('/posts/{post_id}/status')
+async def change_status(post_id: int, body: PostStatusInput, user: User = Depends(require('posts:write')),
+                        db: AsyncSession = Depends(get_db)):
+    post = await db.scalar(select(Post).where(Post.id == post_id).with_for_update())
+    if not post:
+        raise HTTPException(404, '文章不存在')
+    own_post(post, user)
+    if body.status == 'published':
+        await validate_assets(post.content, user, db)
+        await validate_cover(post.cover_asset_id, user, db)
+    post.status = body.status
+    post.read_minutes = post.reading_time_minutes = reading_minutes(post.content)
+    await db.commit()
+    await db.refresh(post)
+    return post_view(post, names=await category_names([post], db))
 
 
 @router.delete('/posts/{post_id}', status_code=204)

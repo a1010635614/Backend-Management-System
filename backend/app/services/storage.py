@@ -108,7 +108,10 @@ async def download_url(asset_id: str, db: AsyncSession) -> str:
     if asset.content_type in IMAGE_TYPES:
         avatar = await db.scalar(select(User.id).where(User.avatar_asset_id == asset.id,
                                 User.id == asset.owner_id, User.is_active.is_(True)).limit(1))
-    if not published and not avatar:
+    cover = None
+    if asset.content_type in IMAGE_TYPES:
+        cover = await db.scalar(select(Post.id).where(Post.status == 'published', Post.cover_asset_id == asset.id).limit(1))
+    if not published and not avatar and not cover:
         raise HTTPException(404, '附件尚未公开')
     settings = get_settings()
     if settings.cdn_base_url or settings.cdn_auth_key:

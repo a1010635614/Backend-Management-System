@@ -15,7 +15,10 @@ LEGACY_REQUIRED = ('backend/app/main.py', 'backend/alembic/env.py', 'backend/ale
             'frontend-web/dist/index.html', 'frontend-admin/dist/index.html',
             'deploy/docker/docker-compose.yml', 'deploy/scripts/deploy.sh')
 PROFILE_MIGRATION = 'backend/alembic/versions/0004_user_profile.py'
-REQUIRED = (*LEGACY_REQUIRED, PROFILE_MIGRATION)
+ADMIN_CORE_MIGRATION = 'backend/alembic/versions/0005_admin_core.py'
+REQUIRED_BY_SCHEMA = {'0003': LEGACY_REQUIRED, '0004': (*LEGACY_REQUIRED, PROFILE_MIGRATION),
+                      '0005': (*LEGACY_REQUIRED, PROFILE_MIGRATION, ADMIN_CORE_MIGRATION)}
+REQUIRED = REQUIRED_BY_SCHEMA[CURRENT_SCHEMA]
 MAX_FILE = 50 * 1024 * 1024
 MAX_TOTAL = 200 * 1024 * 1024
 MAX_FILES = 5000
@@ -136,10 +139,12 @@ def verify(directory, commit):
             found.add(member.name); total += member.size
             if len(found) > MAX_FILES or total > MAX_TOTAL:
                 raise ArtifactError('Unpacked release exceeds limits')
-    required = REQUIRED if manifest['schema_revision'] == '0004' else LEGACY_REQUIRED
+    revision = manifest['schema_revision']
+    required = REQUIRED_BY_SCHEMA[revision]
     if not set(required) <= found:
         raise ArtifactError('Release package is incomplete')
-    if manifest['schema_revision'] == '0003' and PROFILE_MIGRATION in found:
+    if ((revision == '0003' and PROFILE_MIGRATION in found) or
+            (revision in ('0003', '0004') and ADMIN_CORE_MIGRATION in found)):
         raise ArtifactError('Release schema does not match its migration inventory')
     return manifest
 

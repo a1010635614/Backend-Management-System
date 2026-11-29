@@ -40,6 +40,7 @@ beforeEach(async()=>{
     else if(config.url==='/admin/routes')response.data=menus
     else if(config.url==='/admin/posts/42')response.data=post
     else if(config.url==='/admin/posts')response.data={items:[],total:0,page:1,pageSize:20}
+    else if(config.url==='/admin/categories')response.data=[]
     else if(config.url==='/auth/email/verify')response.data={access_token:'new-token',user:profile}
     else if(config.url==='/auth/logout')response.status=204
     else throw new Error('Unexpected request: '+config.url)

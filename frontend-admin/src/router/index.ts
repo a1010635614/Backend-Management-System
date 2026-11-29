@@ -6,6 +6,7 @@ const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
   Dashboard: () => import('../views/Dashboard.vue'), Articles: () => import('../views/Articles.vue'),
   Editor: () => import('../views/Editor.vue'), Users: () => import('../views/Users.vue'),
   Profile: () => import('../views/Profile.vue'),
+  Categories: () => import('../views/Categories.vue'), SiteSettings: () => import('../views/SiteSettings.vue'),
 }
 export function createAdminRouter() {
 const router = createRouter({ history:createWebHistory(import.meta.env.BASE_URL), routes:[

@@ -12,7 +12,7 @@ import threading
 from schema import DATABASE_SCHEMAS
 
 TABLE_KEYS = {'users': 'id', 'posts': 'id', 'assets': 'id', 'analytics_events': 'id',
-              'email_codes': 'id', 'alembic_version': 'version_num'}
+              'email_codes': 'id', 'alembic_version': 'version_num', 'categories': 'id', 'site_settings': 'id'}
 
 
 class DatabaseError(RuntimeError):
@@ -90,13 +90,14 @@ class PostgresClient:
         if revision is None: return {}
         result = {}
         for table, key in TABLE_KEYS.items():
+            if table in ('categories', 'site_settings') and (revision != '0005' or legacy_data): continue
             if revision == '0001' and table == 'assets': continue
             if legacy_data and table == 'alembic_version': continue
             projection = 'to_jsonb(t)'
             if legacy_data and table == 'users':
                 projection += " - ARRAY['role','is_active','nickname','avatar_asset_id','bio']"
             elif legacy_data and table == 'posts':
-                projection += " - ARRAY['status','author_id','updated_at']"
+                projection += " - ARRAY['status','author_id','updated_at','category_id','cover_asset_id','reading_time_minutes']"
             sql = ("SET timezone='UTC'; SET statement_timeout='60s'; SET lock_timeout='10s'; "
                    f'COPY (SELECT ({projection})::text FROM public."{table}" t ORDER BY "{key}") TO STDOUT;')
             with tempfile.TemporaryFile() as errors:

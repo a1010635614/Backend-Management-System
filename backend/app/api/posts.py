@@ -4,16 +4,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import rate_limit
 from app.core.database import get_db
-from app.models import Asset, Post
+from app.models import Asset, Category, Post
+from app.services.categories import category_list
+from app.services.writing import category_names
 from app.services.storage import asset_ids, asset_view
 from app.services.profiles import DEFAULT_AUTHOR, public_authors
 
 router = APIRouter(prefix='/api', tags=['博客'])
 
 
-def post_view(post: Post, detail=False) -> dict:
-    value = {'id': post.id, 'title': post.title, 'summary': post.summary, 'category': post.category,
-             'status': post.status, 'readMinutes': post.read_minutes, 'views': post.views,
+def post_view(post: Post, detail=False, names=None) -> dict:
+    value = {'id': post.id, 'title': post.title, 'summary': post.summary, 'category': (names or {}).get(post.category_id, post.category),
+             'category_id': post.category_id, 'cover_asset_id': post.cover_asset_id,
+             'reading_time_minutes': post.reading_time_minutes,
+             'status': post.status, 'readMinutes': post.reading_time_minutes, 'views': post.views,
              'likes': post.likes, 'createdAt': post.created_at.isoformat(), 'updatedAt': post.updated_at.isoformat()}
     if detail:
         value['content'] = post.content
@@ -29,20 +33,19 @@ async def posts(page: int = Query(1, ge=1), page_size: int = Query(9, ge=1, le=5
         pattern = '%' + q.strip().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
         filters.append(Post.title.ilike(pattern, escape='\\') | Post.summary.ilike(pattern, escape='\\'))
     if category:
-        filters.append(Post.category == category)
+        filters.append(Post.category_id.in_(select(Category.id).where(Category.name == category)))
     total = await db.scalar(select(func.count()).select_from(Post).where(*filters))
     rows = (await db.scalars(select(Post).where(*filters).order_by(Post.created_at.desc(), Post.id.desc())
                              .offset((page - 1) * page_size).limit(page_size))).all()
     authors = await public_authors(rows, db)
-    return {'items': [{**post_view(post), 'author': authors.get(post.author_id, DEFAULT_AUTHOR)} for post in rows],
+    names = await category_names(rows, db)
+    return {'items': [{**post_view(post, names=names), 'author': authors.get(post.author_id, DEFAULT_AUTHOR)} for post in rows],
             'total': total, 'page': page, 'pageSize': page_size}
 
 
 @router.get('/categories')
 async def categories(db: AsyncSession = Depends(get_db)):
-    rows = (await db.execute(select(Post.category, func.count(Post.id)).where(Post.status == 'published')
-                             .group_by(Post.category).order_by(Post.category))).all()
-    return [{'name': name, 'count': count} for name, count in rows]
+    return await category_list(db, public=True)
 
 
 @router.get('/posts/{post_id}')
@@ -53,7 +56,8 @@ async def detail(post_id: int, db: AsyncSession = Depends(get_db)):
     ids = asset_ids(post.content)
     assets = (await db.scalars(select(Asset).where(Asset.id.in_(ids), Asset.state == 'ready'))).all() if ids else []
     authors = await public_authors([post], db)
-    return {**post_view(post, True), 'author': authors.get(post.author_id, DEFAULT_AUTHOR),
+    names = await category_names([post], db)
+    return {**post_view(post, True, names), 'author': authors.get(post.author_id, DEFAULT_AUTHOR),
             'attachments': [asset_view(asset) for asset in assets]}
 
 

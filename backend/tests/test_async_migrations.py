@@ -85,7 +85,7 @@ async def test_0004_upgrade_downgrade_preserves_0003_data(isolated):
     finally:
         await connection.close()
     await migrate('upgrade', '0004')
-    await migrate('check')
+    # Model drift is checked after returning to the current head, not historical 0004.
     connection = await asyncpg.connect(url.replace('postgresql+asyncpg://', 'postgresql://', 1))
     try:
         row = await connection.fetchrow('SELECT * FROM users WHERE id=$1', identifier)
@@ -103,3 +103,60 @@ async def test_0004_upgrade_downgrade_preserves_0003_data(isolated):
         await connection.close()
     await migrate('upgrade', 'head')
     await migrate('check')
+
+
+async def migrate_admin_core(*args, success=True):
+    url=os.environ['UPGRADE_DATABASE_URL']
+    assert re.fullmatch(r'postgresql\+asyncpg://blog_test@127\.0\.0\.1:[0-9]+/upgradecheck',url)
+    result=await asyncio.to_thread(subprocess.run,[sys.executable,'-m','alembic',*args],
+        cwd=Path(__file__).resolve().parents[1],env={**os.environ,'DATABASE_URL':url},capture_output=True,timeout=30)
+    assert (result.returncode==0)==success,(result.stdout+result.stderr).decode(errors='replace')
+    print('Admin core migration '+ ' '.join(args)+': '+('passed' if success else 'rejected as expected'),flush=True)
+
+
+async def test_0005_category_backfill_roundtrip_and_downgrade_snapshots(isolated):
+    await migrate_admin_core('upgrade','head');await migrate_admin_core('downgrade','0004')
+    dsn=os.environ['UPGRADE_DATABASE_URL'].replace('postgresql+asyncpg://','postgresql://',1)
+    connection=await asyncpg.connect(dsn)
+    identifiers=[]
+    try:
+        for name in (' 中文分类 ','中文分类',' \t'):
+            identifiers.append(await connection.fetchval("INSERT INTO posts(title,summary,content,category,read_minutes,views,likes) VALUES('迁移','摘要',$1,$2,9,4,2) RETURNING id",'中'*501,name))
+    finally: await connection.close()
+    await migrate_admin_core('upgrade','0005');await migrate_admin_core('check')
+    connection=await asyncpg.connect(dsn)
+    try:
+        rows=await connection.fetch('SELECT * FROM posts WHERE id=ANY($1::int[]) ORDER BY id',identifiers)
+        assert rows[0]['category_id']==rows[1]['category_id'] and rows[0]['category_id'] is not None and rows[2]['category_id'] is None
+        assert all(row['reading_time_minutes']==2 and row['read_minutes']==9 and row['views']==4 for row in rows)
+        category_id=rows[0]['category_id']
+        assert await connection.fetchval('SELECT slug FROM categories WHERE id=$1',category_id)==f'category-{category_id}'
+        await connection.execute("UPDATE categories SET name='回退名称' WHERE id=$1",category_id)
+        assert await connection.fetchval('SELECT count(*) FROM site_settings')==1
+    finally: await connection.close()
+    await migrate_admin_core('downgrade','0004')
+    connection=await asyncpg.connect(dsn)
+    try:
+        row=await connection.fetchrow('SELECT * FROM posts WHERE id=$1',identifiers[0])
+        assert row['category']=='回退名称' and row['read_minutes']==2 and row['content']=='中'*501
+        assert 'category_id' not in row and 'cover_asset_id' not in row
+    finally: await connection.close()
+    await migrate_admin_core('upgrade','0005');await migrate_admin_core('check')
+
+
+async def test_0005_oversized_historical_category_rolls_back_atomically(isolated):
+    await migrate_admin_core('upgrade','head');await migrate_admin_core('downgrade','0004')
+    dsn=os.environ['UPGRADE_DATABASE_URL'].replace('postgresql+asyncpg://','postgresql://',1)
+    connection=await asyncpg.connect(dsn)
+    try:
+        identifier=await connection.fetchval("INSERT INTO posts(title,summary,content,category,read_minutes,views,likes) VALUES('超长','摘要','正文',$1,1,0,0) RETURNING id",'类'*41)
+    finally: await connection.close()
+    await migrate_admin_core('upgrade','0005',success=False)
+    connection=await asyncpg.connect(dsn)
+    try:
+        assert await connection.fetchval('SELECT version_num FROM alembic_version')=='0004'
+        assert await connection.fetchval("SELECT to_regclass('public.categories')") is None
+        assert await connection.fetchval('SELECT category FROM posts WHERE id=$1',identifier)=='类'*41
+        await connection.execute("UPDATE posts SET category='已修正' WHERE id=$1",identifier)
+    finally: await connection.close()
+    await migrate_admin_core('upgrade','0005');await migrate_admin_core('check')
