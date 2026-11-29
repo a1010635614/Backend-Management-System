@@ -42,9 +42,14 @@ finally:
 PY
 )
 "${run_as[@]}" "$postgres_bin/initdb" -D "$work/postgres" -U blog_test -A trust --no-locale --encoding=UTF8 >/dev/null
-"${run_as[@]}" "$postgres_bin/pg_ctl" -D "$work/postgres" -l "$work/postgres.log" -w start \
-  -o "-h 127.0.0.1 -p $pg_port -k $work -c shared_buffers=16MB -c max_connections=25 -c fsync=off -c full_page_writes=off -c timezone=UTC" >/dev/null
+# Nested sandboxes may exceed the Unix socket pathname limit. All harness
+# clients already use explicit loopback TCP, so no Unix socket is needed.
 pg_started=true
+if ! "${run_as[@]}" "$postgres_bin/pg_ctl" -D "$work/postgres" -l "$work/postgres.log" -w start \
+  -o "-h 127.0.0.1 -p $pg_port -k '' -c shared_buffers=16MB -c max_connections=25 -c fsync=off -c full_page_writes=off -c timezone=UTC" >/dev/null; then
+  tail -80 "$work/postgres.log" >&2
+  exit 1
+fi
 "${run_as[@]}" "$postgres_bin/createdb" -h 127.0.0.1 -p "$pg_port" -U blog_test blogtest
 "${run_as[@]}" "$postgres_bin/createdb" -h 127.0.0.1 -p "$pg_port" -U blog_test upgradecheck
 "${run_as[@]}" "$postgres_bin/createdb" -h 127.0.0.1 -p "$pg_port" -U blog_test backupsource
