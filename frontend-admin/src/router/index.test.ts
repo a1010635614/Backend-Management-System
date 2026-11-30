@@ -3,6 +3,7 @@ import type {Router} from 'vue-router'
 import type {AdminRoute, User} from '../lib/types'
 
 const menus: AdminRoute[] = [
+  {name:'media-library',path:'/media',component:'MediaLibrary',title:'媒体库',permission:'assets:read'},
   {name:'comments',path:'/comments',component:'Comments',title:'评论审核',permission:'comments:moderate'},
   {name:'dashboard',path:'/dashboard',component:'Dashboard',title:'概览',permission:'analytics:read'},
   {name:'articles',path:'/articles',component:'Articles',title:'文章',permission:'posts:read'},
@@ -63,6 +64,11 @@ function session() {
 }
 
 describe('后台动态路由与真实认证状态协作',{timeout:15_000},()=>{
+  it.each(['admin','editor'] as const)('媒体库对%s动态注册并在退出后移除',async role=>{
+    profile={...profile,role,permissions:['assets:read','assets:delete']};session();await router.push('/media')
+    expect(router.currentRoute.value.name).toBe('media-library');expect(router.hasRoute('media-library')).toBe(true)
+    await auth.logout();expect(router.hasRoute('media-library')).toBe(false)
+  })
   it.each(['admin','editor'] as const)('评论审核对%s动态注册，退出后移除',async role=>{
     profile={...profile,role,permissions:['comments:moderate']};session();await router.push('/comments')
     expect(router.currentRoute.value.name).toBe('comments');expect(router.hasRoute('comments')).toBe(true)

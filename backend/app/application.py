@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 import uuid
+import asyncio
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api import admin, admin_categories, admin_comments, admin_site, analytics, auth, feeds, interactions, posts, site, tags, uploads
+from app.api import admin, admin_assets, admin_categories, admin_comments, admin_site, analytics, auth, feeds, interactions, posts, site, tags, uploads
 from app.core.config import get_settings
 from app.core.database import engine, get_db
 
@@ -21,6 +22,7 @@ async def lifespan(app: FastAPI):
                             socket_timeout=3, health_check_interval=30)
     web = httpx.AsyncClient(timeout=8, follow_redirects=False, trust_env=False)
     app.state.redis, app.state.http = cache, web
+    app.state.asset_cleanup_slots = asyncio.Semaphore(2)
     try:
         await cache.ping()
         yield
@@ -62,6 +64,6 @@ def create_app() -> FastAPI:
     async def public_config():
         return {'baiduId': get_settings().baidu_hm_id}
 
-    for router in (auth.router, interactions.router, posts.router, admin.router, admin_comments.router, admin_categories.router, admin_site.router, site.router, tags.router, feeds.router, uploads.router, analytics.router):
+    for router in (auth.router, interactions.router, posts.router, admin.router, admin_assets.router, admin_comments.router, admin_categories.router, admin_site.router, site.router, tags.router, feeds.router, uploads.router, analytics.router):
         app.include_router(router)
     return app

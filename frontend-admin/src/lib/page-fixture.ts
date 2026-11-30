@@ -8,7 +8,7 @@ import {ElMessageBox} from 'element-plus'
 import {http} from './http'
 import {useAuthStore} from '../stores/auth'
 import type {User} from './types'
-export const fixtureUser:User={id:1,email:'admin@example.com',role:'admin',nickname:null,bio:null,avatar_asset_id:null,permissions:['posts:read','posts:write','posts:delete','categories:read','categories:manage','site:manage','comments:moderate']}
+export const fixtureUser:User={id:1,email:'admin@example.com',role:'admin',nickname:null,bio:null,avatar_asset_id:null,permissions:['assets:read','assets:delete','analytics:read','posts:read','posts:write','posts:delete','categories:read','categories:manage','site:manage','comments:moderate']}
 export async function settlePage(){for(let i=0;i<4;i++)await nextTick();await new Promise(resolve=>setTimeout(resolve,0))}
 export async function mountPage(component:Component,handler:(config:any)=>unknown|Promise<unknown>,path='/articles/42/edit',prepare?:()=>void,user:User=fixtureUser){
   localStorage.clear();localStorage.setItem('blog-token','fixture-token')

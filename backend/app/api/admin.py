@@ -9,7 +9,7 @@ from app.core.database import get_db
 from app.core.security import current_user, permissions, require
 from app.models import Asset, Category, Post, User
 from app.schemas import PostInput, PostStatusInput, UserUpdate
-from app.services.storage import asset_ids, asset_view, validate_assets
+from app.services.storage import asset_ids, asset_view, validate_post_assets
 from app.services.writing import category_names, category_values, reading_minutes, validate_cover
 from app.services.tags import post_tags, replace_tags, tag_filter
 
@@ -17,6 +17,7 @@ router = APIRouter(prefix='/api/admin', tags=['后台管理'])
 ADMIN_ROUTES = (
     {'name': 'profile', 'path': '/profile', 'component': 'Profile', 'title': '个人设置', 'permission': 'profile:write'},
     {'name': 'dashboard', 'path': '/dashboard', 'component': 'Dashboard', 'title': '数据概览', 'permission': 'analytics:read'},
+    {'name': 'media-library', 'path': '/media', 'component': 'MediaLibrary', 'title': '媒体库', 'permission': 'assets:read'},
     {'name': 'articles', 'path': '/articles', 'component': 'Articles', 'title': '文章管理', 'permission': 'posts:read'},
     {'name': 'article-new', 'path': '/articles/new', 'component': 'Editor', 'title': '写文章', 'permission': 'posts:write', 'hidden': True},
     {'name': 'article-edit', 'path': '/articles/:id/edit', 'component': 'Editor', 'title': '编辑文章', 'permission': 'posts:write', 'hidden': True},
@@ -83,9 +84,8 @@ async def create_post(body: PostInput, user: User = Depends(require('posts:write
     if body.is_pinned and user.role != 'admin':
         raise HTTPException(403, '只有管理员可以变更置顶状态')
     classification = await category_values(body, db, creating=True)
-    await validate_assets(body.content, user, db)
     cover = str(body.cover_asset_id) if body.cover_asset_id else None
-    await validate_cover(cover, user, db)
+    await validate_post_assets(body.content, cover, user, db)
     minutes = reading_minutes(body.content)
     post = Post(**body.model_dump(exclude={'category', 'category_id', 'cover_asset_id', 'tags'}), **classification,
                 cover_asset_id=cover, author_id=user.id, read_minutes=minutes, reading_time_minutes=minutes)
@@ -109,11 +109,10 @@ async def edit_post(post_id: int, body: PostInput, user: User = Depends(require(
     if not post:
         raise HTTPException(404, '文章不存在')
     own_post(post, user)
-    await validate_assets(body.content, user, db)
     if 'is_pinned' in body.model_fields_set and body.is_pinned != post.is_pinned and user.role != 'admin':
         raise HTTPException(403, '只有管理员可以变更置顶状态')
     cover = (str(body.cover_asset_id) if body.cover_asset_id else None) if 'cover_asset_id' in body.model_fields_set else post.cover_asset_id
-    await validate_cover(cover, user, db)
+    await validate_post_assets(body.content, cover, user, db)
     for key, value in {**body.model_dump(exclude={'category', 'category_id', 'cover_asset_id', 'tags', 'is_pinned'}), **classification, 'cover_asset_id': cover}.items():
         setattr(post, key, value)
     if 'is_pinned' in body.model_fields_set:
@@ -134,8 +133,7 @@ async def change_status(post_id: int, body: PostStatusInput, user: User = Depend
         raise HTTPException(404, '文章不存在')
     own_post(post, user)
     if body.status == 'published':
-        await validate_assets(post.content, user, db)
-        await validate_cover(post.cover_asset_id, user, db)
+        await validate_post_assets(post.content, post.cover_asset_id, user, db)
     post.status = body.status
     post.read_minutes = post.reading_time_minutes = reading_minutes(post.content)
     await db.commit()

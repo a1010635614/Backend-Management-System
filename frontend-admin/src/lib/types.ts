@@ -11,3 +11,8 @@ export interface SiteConfig { site_title: string | null; site_subtitle: string |
 export interface Page<T> { items: T[]; total: number; page: number; pageSize: number }
 export interface AuthResult { access_token: string; token_type: string; expires_in: number; user: User }
 export interface AdminRoute { name: string; path: string; component: string; title: string; permission: string; hidden?: boolean }
+
+export interface MediaAsset {id:string;filename:string;state:string;size:number;content_type:string;created_at:string;uploader:{id:number;nickname:string};reference_count:number;references:{post_content:number;post_cover:number;user_avatar:number;site_about:number};preview_path:string|null;delete_after:string;can_delete:boolean;delete_blocked_reason:string|null}
+export interface AssetPage extends Page<MediaAsset> {cleanup_enabled:boolean}
+export interface AnalyticsDay {day:string;pv:number;uv:number}
+export interface AnalyticsTrends {days:7|30;timezone:'UTC';start_date:string;end_date:string;summary:{pv:number;uv:number};daily:AnalyticsDay[];top_posts:{id:number;title:string;pv:number}[];referrers:{source:string;pv:number}[]}

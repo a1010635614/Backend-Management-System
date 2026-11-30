@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     baidu_hm_id: str = ''
     analytics_retention_days: int = Field(default=30, ge=1, le=365)
     site_base_url: str = 'http://localhost:5173'
+    asset_cleanup_enabled: bool = False
 
     @field_validator('site_base_url')
     @classmethod

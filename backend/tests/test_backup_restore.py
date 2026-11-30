@@ -34,6 +34,7 @@ async def test_custom_backup_restores_exact_rows_and_rejects_overwrite(isolated,
         category_id = await connection.fetchval("INSERT INTO categories(name,slug,sort_order) VALUES('恢复分类','restore-category',7) RETURNING id")
         await connection.execute("UPDATE posts SET category_id=$1,cover_asset_id='f7b273ca-25f4-47bf-b1b7-010781746c61',reading_time_minutes=3 WHERE author_id=$2",category_id,user)
         await connection.execute("UPDATE site_settings SET site_title='恢复后的标题',footer_links='[{\"name\":\"示例\",\"url\":\"https://example.com\"}]'::jsonb WHERE id=1")
+        await connection.execute("INSERT INTO assets(id,key,filename,content_type,size,owner_id,state) VALUES('47c48604-591b-4ac4-bcff-442ea52b76ad','uploads/deleting.png','待清理.png','image/png',12,$1,'deleting')",user)
     finally:
         await connection.close()
     connection=await asyncpg.connect(source_url.replace('postgresql+asyncpg://','postgresql://'))
@@ -53,7 +54,8 @@ async def test_custom_backup_restores_exact_rows_and_rejects_overwrite(isolated,
     metadata = await asyncio.to_thread(source.dump, archive, source_commit='a' * 40)
     restored = await asyncio.to_thread(target.restore_empty, archive, metadata)
     assert restored == expected
-    assert restored['users']['count'] == restored['posts']['count'] == restored['assets']['count'] == 1
+    assert restored['users']['count'] == restored['posts']['count'] == 1 and restored['assets']['count']==2
+    assert await asyncio.to_thread(target.query,"SELECT state FROM assets WHERE id='47c48604-591b-4ac4-bcff-442ea52b76ad';")=='deleting'
     assert restored['categories']['count'] == restored['site_settings']['count'] == 1
     assert restored['comments']['count']==1 and metadata['schema']=='0007'
     assert restored['tags']['count']==restored['post_tags']['count']==2

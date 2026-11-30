@@ -36,3 +36,17 @@ async def test_footer_links_reject_dangerous_or_malformed_urls(client,identities
 @pytest.mark.parametrize('links',[[{'name':'x','url':'https://example.com'}]*21,[{'name':'x'*61,'url':'https://example.com'}],[{'name':'x','url':'https://example.com/'+'x'*2048}],[{'name':' ','url':'https://example.com'}]])
 async def test_footer_link_count_and_lengths_are_bounded(client,identities,links):
     assert (await client.put('/api/admin/site/config',headers=identities['admin']['headers'],json={'footer_links':links})).status_code==422
+
+
+async def test_about_asset_validation_is_admin_compatible_without_public_media_grant(client,identities):
+    from test_assets import make_asset
+    identifier=await make_asset(identities['editor'])
+    endpoint='/api/admin/site/config';headers=identities['admin']['headers']
+    for about in (None,'纯文本',f'[[asset:{identifier}]]'):
+        response=await client.put(endpoint,headers=headers,json={'about_markdown':about,'site_title':'兼容更新'})
+        assert response.status_code==200,response.text
+    assert (await client.get('/api/media/'+identifier)).status_code==404
+    async with SessionLocal() as db:
+        from app.models import Asset
+        (await db.get(Asset,identifier)).state='deleting';await db.commit()
+    assert (await client.put(endpoint,headers=headers,json={'about_markdown':f'[[asset:{identifier}]]'})).status_code==400

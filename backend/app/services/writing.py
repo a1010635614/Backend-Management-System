@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Asset, Category, Post, User
 from app.schemas import PostInput
 from app.services.profiles import IMAGE_TYPES
+from app.services.asset_locks import lock_assets
 
 
 def reading_minutes(content: str) -> int:
@@ -46,7 +47,7 @@ async def category_values(body: PostInput, db: AsyncSession, *, creating=False) 
 async def validate_cover(identifier: str | None, user: User, db: AsyncSession) -> None:
     if identifier is None:
         return
-    asset = await db.scalar(select(Asset).where(Asset.id == identifier).with_for_update(read=True))
+    asset = (await lock_assets([identifier], user, db))[identifier]
     if (not asset or asset.state != 'ready' or asset.content_type not in IMAGE_TYPES
             or (user.role != 'admin' and asset.owner_id != user.id)):
         raise HTTPException(400, '封面图片不可用或无权使用')

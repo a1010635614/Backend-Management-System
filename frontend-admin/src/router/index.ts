@@ -3,7 +3,7 @@ import type { RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 
 const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
-  Dashboard: () => import('../views/Dashboard.vue'), Articles: () => import('../views/Articles.vue'),
+  MediaLibrary: () => import('../views/MediaLibrary.vue'), Dashboard: () => import('../views/Dashboard.vue'), Articles: () => import('../views/Articles.vue'),
   Editor: () => import('../views/Editor.vue'), Users: () => import('../views/Users.vue'),
   Profile: () => import('../views/Profile.vue'), Comments: () => import('../views/Comments.vue'),
   Categories: () => import('../views/Categories.vue'), SiteSettings: () => import('../views/SiteSettings.vue'),

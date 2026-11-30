@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import permissions, session_error
 from app.models import Asset, Post, User
 from app.schemas import ProfileUpdate
+from app.services.asset_locks import lock_assets
 
 IMAGE_TYPES = frozenset(('image/jpeg', 'image/png', 'image/webp'))
 DEFAULT_AUTHOR = {'nickname': '纸间作者', 'avatar_asset_id': None, 'bio': None}
@@ -37,7 +38,7 @@ async def update_profile(body: ProfileUpdate, user: User, db: AsyncSession) -> d
     values = body.model_dump(exclude_unset=True)
     if values.get('avatar_asset_id') is not None:
         identifier = str(values['avatar_asset_id'])
-        avatar = await db.scalar(select(Asset).where(Asset.id == identifier).with_for_update())
+        avatar = (await lock_assets([identifier], current, db, own_only=True))[identifier]
         if (not avatar or avatar.owner_id != current.id or avatar.state != 'ready'
                 or avatar.content_type not in IMAGE_TYPES):
             raise HTTPException(400, '头像附件不可用')

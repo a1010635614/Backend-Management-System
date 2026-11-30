@@ -17,4 +17,4 @@ async def config(user: User = Depends(require('site:manage')), db: AsyncSession 
 
 @router.put('/config')
 async def update(body: SiteSettingsInput, user: User = Depends(require('site:manage')), db: AsyncSession = Depends(get_db)):
-    return await save_config(body, db)
+    return await save_config(body, db, user)

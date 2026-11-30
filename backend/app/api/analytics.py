@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,8 +9,16 @@ from app.core.database import get_db
 from app.core.security import require
 from app.models import Event, Post, User
 from app.schemas import TrackInput
+from app.services.analytics import trends as trend_data
 
 router = APIRouter(prefix='/api/analytics', tags=['访问统计'])
+
+
+@router.get('/trends')
+async def trends(days: int = Query(7), user: User = Depends(require('analytics:read')), db: AsyncSession = Depends(get_db)):
+    if days not in (7, 30):
+        raise HTTPException(422, 'days 仅支持7或30')
+    return await trend_data(db, days)
 
 
 @router.post('/events', status_code=202)

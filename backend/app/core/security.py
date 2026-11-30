@@ -20,8 +20,8 @@ def session_error(detail: str) -> HTTPException:
 
 
 PERMISSIONS = {
-    'admin': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'analytics:read', 'users:manage', 'profile:write', 'comments:moderate', 'categories:read', 'categories:manage', 'site:manage'},
-    'editor': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'analytics:read', 'profile:write', 'categories:read', 'comments:moderate'},
+    'admin': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'assets:read', 'assets:delete', 'analytics:read', 'users:manage', 'profile:write', 'comments:moderate', 'categories:read', 'categories:manage', 'site:manage'},
+    'editor': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'assets:read', 'assets:delete', 'analytics:read', 'profile:write', 'categories:read', 'comments:moderate'},
     'viewer': set(),
 }
 

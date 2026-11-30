@@ -12,6 +12,7 @@ from sqlalchemy import text
 # Even collection without an integration harness cannot use local production credentials.
 os.environ.update({
     'APP_ENV': 'test',
+    'ASSET_CLEANUP_ENABLED': 'false',
     'SITE_BASE_URL': 'https://blog.example.com',
     'DATABASE_URL': os.getenv('TEST_DATABASE_URL', 'postgresql+asyncpg://test:test@127.0.0.1:1/blogtest'),
     'REDIS_URL': os.getenv('TEST_REDIS_URL', 'redis://127.0.0.1:1/15'),
@@ -29,7 +30,7 @@ from app.application import create_app
 from app.core.database import SessionLocal, engine
 from app.core.security import issue_token
 from app.models import Category, User
-from app.services import auth as auth_service, storage
+from app.services import auth as auth_service, storage, asset_cleanup
 
 
 class BoundedClient(httpx.AsyncClient):
@@ -56,7 +57,7 @@ async def client(isolated, monkeypatch):
         async with SessionLocal() as db:
             db.add_all([Category(name='生活随笔', slug='notes'), Category(name='技术', slug='tech')])
             await db.commit()
-    state = {'mail': {}, 'mail_calls': 0, 'verify_result': 'success', 'metadata': {'Content-Length': '12', 'Content-Type': 'image/png'}, 'cos_calls': []}
+    state = {'mail': {}, 'mail_calls': 0, 'verify_result': 'success', 'metadata': {'Content-Length': '12', 'Content-Type': 'image/png'}, 'cos_calls': [], 'delete_calls': [], 'delete_error': None}
 
     async def send(email, code, settings):
         state['mail_calls'] += 1
@@ -70,7 +71,13 @@ async def client(isolated, monkeypatch):
             return 'https://storage.example.com/' + kwargs['Key'] + '?test-signature=fixture'
         def head_object(self, **kwargs):
             return state['metadata']
+        def delete_object(self, **kwargs):
+            state['delete_calls'].append(kwargs)
+            if state['delete_error']:
+                raise state['delete_error']
+            return {}
     monkeypatch.setattr(storage, 'cos_client', lambda: Cos())
+    monkeypatch.setattr(asset_cleanup, 'cos_delete_client', lambda: Cos())
 
     def provider(request):
         state['provider_request'] = request

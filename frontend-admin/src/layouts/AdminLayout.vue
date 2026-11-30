@@ -7,7 +7,7 @@ import {useAuthStore} from '../stores/auth'
 import {errorMessage} from '../lib/http'
 const auth=useAuthStore(), route=useRoute(), router=useRouter(), mobile=ref(false)
 const menu=computed(()=>auth.routes.filter(item=>!item.hidden))
-const icons:Record<string,unknown>={dashboard:House,articles:Document,users:User}
+const icons:Record<string,unknown>={dashboard:House,'media-library':Reading,articles:Document,users:User}
 const webUrl=import.meta.env.VITE_WEB_URL||(import.meta.env.DEV?'http://127.0.0.1:5173/':'/')
 async function logout(){try{await auth.logout();await router.replace('/login')}catch(e){ElMessage.error(errorMessage(e))}}
 </script>
