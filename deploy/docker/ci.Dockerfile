@@ -33,6 +33,7 @@ COPY deploy/scripts/ ./deploy/scripts/
 COPY deploy/remote.py ./deploy/remote.py
 COPY deploy/sync_acr_images.py ./deploy/sync_acr_images.py
 COPY deploy/tests/ ./deploy/tests/
+COPY frontend-web/src/router/index.ts ./frontend-web/src/router/index.ts
 RUN python3 -m unittest discover -s deploy/tests -v \
     && POSTGRES_BIN=/usr/lib/postgresql/16/bin bash deploy/scripts/test-backend.sh \
     && mkdir /validation && touch /validation/backend-ok
