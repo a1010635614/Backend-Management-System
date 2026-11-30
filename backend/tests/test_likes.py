@@ -14,7 +14,7 @@ from test_comments import article, send
 async def test_parallel_authenticated_likes_are_idempotent_and_preserve_legacy_and_timestamp(client,identities):
     identifier=await article(client,identities)
     async with SessionLocal() as db:
-        post=await db.get(Post,identifier);post.likes=7;await db.commit();stamp=post.updated_at
+        post=await db.get(Post,identifier);post.likes=7;await db.commit();await db.refresh(post);stamp=post.updated_at
     values=await asyncio.gather(*(client.post(f'/api/posts/{identifier}/like',headers=identities['editor']['headers']) for _ in range(8)))
     assert all(r.status_code==200 for r in values),[r.text for r in values]
     assert sum(not r.json()['already_liked'] for r in values)==1
@@ -79,3 +79,13 @@ async def test_production_cookie_secure_and_untrusted_forwarding_header_does_not
     client.cookies.clear()
     second=await client.post(f'/api/posts/{identifier}/like',headers={'X-Forwarded-For':'8.8.8.8'})
     assert second.status_code==429
+
+
+def test_malformed_visitor_cookie_is_replaced_without_comparison_type_error():
+    from starlette.requests import Request
+    from starlette.responses import Response
+    request=Request({'type':'http','method':'GET','path':'/api/posts/1/comments','headers':[
+        (b'cookie',interaction_guard.COOKIE.encode()+b'='+b'a'*48+b'.'+b'\xff'*64)],'client':('127.0.0.1',1234)})
+    response=Response()
+    ip,voter=interaction_guard.identities(request,response,None)
+    assert len(ip)==len(voter)==64 and interaction_guard.COOKIE in response.headers['set-cookie']

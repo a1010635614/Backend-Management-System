@@ -48,7 +48,9 @@ def identities(request, response, user):
     ip = digest('interaction-ip-v1', raw)
     cookie = request.cookies.get(COOKIE, '')
     parts = cookie.split('.')
-    valid = len(parts)==2 and len(parts[0])==48 and all(c in '0123456789abcdef' for c in parts[0]) and hmac.compare_digest(parts[1], digest('visitor-cookie-v1',parts[0]))
+    valid = (len(parts)==2 and len(parts[0])==48 and len(parts[1])==64
+             and all(c in '0123456789abcdef' for c in parts[0]+parts[1])
+             and hmac.compare_digest(parts[1], digest('visitor-cookie-v1',parts[0])))
     visitor = parts[0] if valid else secrets.token_hex(24)
     if not valid:
         response.set_cookie(COOKIE, visitor+'.'+digest('visitor-cookie-v1',visitor), max_age=30*86400,

@@ -1,3 +1,4 @@
+from fastapi import HTTPException
 from sqlalchemy import update
 from app.core.cache import rate_limit
 from app.models import Post
