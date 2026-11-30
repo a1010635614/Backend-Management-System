@@ -123,7 +123,7 @@ async def test_0005_category_backfill_roundtrip_and_downgrade_snapshots(isolated
         for name in (' 中文分类 ','中文分类',' \t'):
             identifiers.append(await connection.fetchval("INSERT INTO posts(title,summary,content,category,read_minutes,views,likes) VALUES('迁移','摘要',$1,$2,9,4,2) RETURNING id",'中'*501,name))
     finally: await connection.close()
-    await migrate_admin_core('upgrade','0005');await migrate_admin_core('check')
+    await migrate_admin_core('upgrade','0005')
     connection=await asyncpg.connect(dsn)
     try:
         rows=await connection.fetch('SELECT * FROM posts WHERE id=ANY($1::int[]) ORDER BY id',identifiers)
@@ -141,7 +141,7 @@ async def test_0005_category_backfill_roundtrip_and_downgrade_snapshots(isolated
         assert row['category']=='回退名称' and row['read_minutes']==2 and row['content']=='中'*501
         assert 'category_id' not in row and 'cover_asset_id' not in row
     finally: await connection.close()
-    await migrate_admin_core('upgrade','0005');await migrate_admin_core('check')
+    await migrate_admin_core('upgrade','0005')
 
 
 async def test_0005_oversized_historical_category_rolls_back_atomically(isolated):
@@ -159,4 +159,36 @@ async def test_0005_oversized_historical_category_rolls_back_atomically(isolated
         assert await connection.fetchval('SELECT category FROM posts WHERE id=$1',identifier)=='类'*41
         await connection.execute("UPDATE posts SET category='已修正' WHERE id=$1",identifier)
     finally: await connection.close()
-    await migrate_admin_core('upgrade','0005');await migrate_admin_core('check')
+    await migrate_admin_core('upgrade','0005')
+
+
+async def test_current_head_has_no_model_drift(isolated):
+    await migrate_admin_core('upgrade','head');await migrate_admin_core('check')
+
+
+async def test_0006_likes_seed_comments_and_roundtrip(isolated):
+    await migrate_admin_core('upgrade','head');await migrate_admin_core('downgrade','0005')
+    dsn=os.environ['UPGRADE_DATABASE_URL'].replace('postgresql+asyncpg://','postgresql://',1)
+    connection=await asyncpg.connect(dsn)
+    ids=[]
+    try:
+        for likes in (8,-3,0):
+            ids.append(await connection.fetchval("INSERT INTO posts(title,summary,content,category,read_minutes,views,likes) VALUES('点赞迁移','摘要','正文','技术',1,2,$1) RETURNING id",likes))
+    finally: await connection.close()
+    await migrate_admin_core('upgrade','0006');await migrate_admin_core('check')
+    connection=await asyncpg.connect(dsn)
+    try:
+        rows=await connection.fetch('SELECT likes,likes_count FROM posts WHERE id=ANY($1::int[]) ORDER BY id',ids)
+        assert [(r['likes'],r['likes_count']) for r in rows]==[(8,8),(-3,0),(0,0)]
+        comment=await connection.fetchval("INSERT INTO comments(post_id,author_nickname,content,ip_hash) VALUES($1,'访客','正文',$2) RETURNING id",ids[0],'a'*64)
+        await connection.execute('UPDATE posts SET likes_count=likes_count+1 WHERE id=$1',ids[0])
+        assert await connection.fetchval('SELECT likes FROM posts WHERE id=$1',ids[0])==8
+        assert await connection.fetchval('SELECT status FROM comments WHERE id=$1',comment)=='pending'
+    finally: await connection.close()
+    await migrate_admin_core('downgrade','0005')
+    connection=await asyncpg.connect(dsn)
+    try:
+        assert await connection.fetchval("SELECT to_regclass('public.comments')") is None
+        assert await connection.fetchval('SELECT likes FROM posts WHERE id=$1',ids[0])==8
+    finally: await connection.close()
+    await migrate_admin_core('upgrade','0006');await migrate_admin_core('check')

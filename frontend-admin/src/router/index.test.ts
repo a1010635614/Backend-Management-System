@@ -3,6 +3,7 @@ import type {Router} from 'vue-router'
 import type {AdminRoute, User} from '../lib/types'
 
 const menus: AdminRoute[] = [
+  {name:'comments',path:'/comments',component:'Comments',title:'评论审核',permission:'comments:moderate'},
   {name:'dashboard',path:'/dashboard',component:'Dashboard',title:'概览',permission:'analytics:read'},
   {name:'articles',path:'/articles',component:'Articles',title:'文章',permission:'posts:read'},
   {name:'article-edit',path:'/articles/:id/edit',component:'Editor',title:'编辑',permission:'posts:write',hidden:true},
@@ -62,6 +63,11 @@ function session() {
 }
 
 describe('后台动态路由与真实认证状态协作',{timeout:15_000},()=>{
+  it.each(['admin','editor'] as const)('评论审核对%s动态注册，退出后移除',async role=>{
+    profile={...profile,role,permissions:['comments:moderate']};session();await router.push('/comments')
+    expect(router.currentRoute.value.name).toBe('comments');expect(router.hasRoute('comments')).toBe(true)
+    await auth.logout();expect(router.hasRoute('comments')).toBe(false)
+  })
   it.each(['/categories','/site-settings'])('新管理页%s只对管理员注册，切换编辑账号后移除',async path=>{
     session();await router.push(path);expect(router.currentRoute.value.name).not.toBe('not-found')
     await auth.logout();profile={...profile,id:2,role:'editor',permissions:['posts:read','posts:write','categories:read']}

@@ -9,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api import admin, admin_categories, admin_site, analytics, auth, posts, site, uploads
+from app.api import admin, admin_categories, admin_comments, admin_site, analytics, auth, interactions, posts, site, uploads
 from app.core.config import get_settings
 from app.core.database import engine, get_db
 
@@ -62,6 +62,6 @@ def create_app() -> FastAPI:
     async def public_config():
         return {'baiduId': get_settings().baidu_hm_id}
 
-    for router in (auth.router, posts.router, admin.router, admin_categories.router, admin_site.router, site.router, uploads.router, analytics.router):
+    for router in (auth.router, interactions.router, posts.router, admin.router, admin_comments.router, admin_categories.router, admin_site.router, site.router, uploads.router, analytics.router):
         app.include_router(router)
     return app

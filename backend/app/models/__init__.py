@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, PrimaryKeyConstraint, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,7 +24,8 @@ class User(Base):
 class Post(Base):
     __tablename__ = 'posts'
     __table_args__ = (CheckConstraint("status IN ('draft','published')", name='ck_posts_status'),
-                      CheckConstraint('reading_time_minutes >= 1', name='ck_posts_reading_time_positive'))
+                      CheckConstraint('reading_time_minutes >= 1', name='ck_posts_reading_time_positive'),
+                      CheckConstraint('likes_count >= 0', name='ck_posts_likes_count_nonnegative'))
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(180))
     summary: Mapped[str] = mapped_column(String(500))
@@ -38,8 +39,38 @@ class Post(Base):
     read_minutes: Mapped[int] = mapped_column(Integer, default=1)
     views: Mapped[int] = mapped_column(BigInteger, default=0)
     likes: Mapped[int] = mapped_column(BigInteger, default=0)
+    likes_count: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class Comment(Base):
+    __tablename__ = 'comments'
+    __table_args__ = (
+        PrimaryKeyConstraint('id', name='pk_comments'),
+        CheckConstraint("status IN ('pending','approved','rejected')", name='ck_comments_status'),
+        CheckConstraint('char_length(author_nickname) BETWEEN 1 AND 40', name='ck_comments_nickname_length'),
+        CheckConstraint('char_length(content) BETWEEN 1 AND 2000', name='ck_comments_content_length'),
+        CheckConstraint('root_id IS NOT NULL OR parent_id IS NULL', name='ck_comments_root_parent'),
+        CheckConstraint('(root_id IS NULL OR root_id <> id) AND (parent_id IS NULL OR parent_id <> id)', name='ck_comments_no_self_refs'),
+        CheckConstraint("ip_hash ~ '^[a-f0-9]{64}$'", name='ck_comments_ip_hash'),
+        Index('ix_comments_post_status_root_created_id','post_id','status','root_id','created_at','id'),
+        Index('ix_comments_status_created_id','status','created_at','id'),
+        Index('ix_comments_post_created_id','post_id','created_at','id'),
+        Index('ix_comments_root_id','root_id'), Index('ix_comments_parent_id','parent_id'), Index('ix_comments_user_id','user_id'),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey('posts.id',name='fk_comments_post_id',ondelete='CASCADE'))
+    root_id: Mapped[int | None] = mapped_column(ForeignKey('comments.id',name='fk_comments_root_id',ondelete='CASCADE'),nullable=True)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey('comments.id',name='fk_comments_parent_id',ondelete='SET NULL'),nullable=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey('users.id',name='fk_comments_user_id',ondelete='SET NULL'),nullable=True)
+    author_nickname: Mapped[str] = mapped_column(String(40))
+    author_email: Mapped[str | None] = mapped_column(String(255),nullable=True)
+    content: Mapped[str] = mapped_column(String(2000))
+    status: Mapped[str] = mapped_column(String(20),default='pending',server_default='pending')
+    ip_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now(),onupdate=func.now())
 
 
 class Asset(Base):

@@ -6,3 +6,5 @@
 .article-filters{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:18px}.article-filters .el-select{width:170px}.article-filters .el-input{width:240px}
 .footer-links-editor{width:100%}.footer-link-row{display:flex;gap:8px;margin-bottom:10px}.settings-list{margin-top:20px}
 @media(max-width:700px){.footer-link-row{flex-direction:column}.article-filters .el-input,.article-filters .el-select{width:100%}}
+
+.comment-review-filters{display:flex;flex-wrap:wrap;gap:12px}.comment-review-filters label{min-width:0} .comment-review-filters input,.comment-review-filters select{max-width:100%;padding:8px}

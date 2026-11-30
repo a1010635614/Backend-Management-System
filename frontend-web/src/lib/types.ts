@@ -4,7 +4,7 @@ export interface User { id: number; email: string; role: Role; permissions: stri
 export interface ProfileInput { nickname?: string | null; avatar_asset_id?: string | null; bio?: string | null }
 export interface Attachment { id: string; filename: string; contentType: string; size: number; url: string }
 export interface NeighborPost {id:number;title:string}
-export interface Post { id: number; title: string; summary: string; category: string; category_id?: number|null; category_slug?: string|null; cover_asset_id?: string|null; reading_time_minutes?: number; status: 'draft' | 'published'; readMinutes: number; views: number; likes: number; createdAt: string; updatedAt: string; content?: string; attachments?: Attachment[]; author?: PublicAuthor; prev_post?: NeighborPost|null; next_post?: NeighborPost|null }
+export interface Post { id: number; title: string; summary: string; category: string; category_id?: number|null; category_slug?: string|null; cover_asset_id?: string|null; reading_time_minutes?: number; status: 'draft' | 'published'; readMinutes: number; views: number; likes: number; likes_count?: number; createdAt: string; updatedAt: string; content?: string; attachments?: Attachment[]; author?: PublicAuthor; prev_post?: NeighborPost|null; next_post?: NeighborPost|null }
 export interface Category {id:number;name:string;slug:string;count:number;sort_order:number}
 export interface ArchivePost {id:number;title:string;category:string;category_slug:string|null;created_at:string}
 export interface SiteConfig {site_title:string;site_subtitle:string;announcement:string|null;icp_number:string|null;footer_links:{name:string;url:string}[];about_markdown:string|null}

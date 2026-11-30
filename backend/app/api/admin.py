@@ -21,6 +21,7 @@ ADMIN_ROUTES = (
     {'name': 'article-edit', 'path': '/articles/:id/edit', 'component': 'Editor', 'title': '编辑文章', 'permission': 'posts:write', 'hidden': True},
     {'name': 'users', 'path': '/users', 'component': 'Users', 'title': '用户与权限', 'permission': 'users:manage'},
     {'name': 'categories', 'path': '/categories', 'component': 'Categories', 'title': '分类管理', 'permission': 'categories:manage'},
+    {'name': 'comments', 'path': '/comments', 'component': 'Comments', 'title': '评论审核', 'permission': 'comments:moderate'},
     {'name': 'site-settings', 'path': '/site-settings', 'component': 'SiteSettings', 'title': '站点设置', 'permission': 'site:manage'},
 )
 

@@ -18,7 +18,7 @@ def post_view(post: Post, detail=False, names=None) -> dict:
              'category_id': post.category_id, 'cover_asset_id': post.cover_asset_id,
              'reading_time_minutes': post.reading_time_minutes,
              'status': post.status, 'readMinutes': post.reading_time_minutes, 'views': post.views,
-             'likes': post.likes, 'createdAt': post.created_at.isoformat(), 'updatedAt': post.updated_at.isoformat()}
+             'likes': post.likes, 'likes_count': post.likes_count, 'createdAt': post.created_at.isoformat(), 'updatedAt': post.updated_at.isoformat()}
     if detail:
         value['content'] = post.content
     return value

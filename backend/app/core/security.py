@@ -20,8 +20,8 @@ def session_error(detail: str) -> HTTPException:
 
 
 PERMISSIONS = {
-    'admin': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'analytics:read', 'users:manage', 'profile:write', 'categories:read', 'categories:manage', 'site:manage'},
-    'editor': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'analytics:read', 'profile:write', 'categories:read'},
+    'admin': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'analytics:read', 'users:manage', 'profile:write', 'comments:moderate', 'categories:read', 'categories:manage', 'site:manage'},
+    'editor': {'posts:read', 'posts:write', 'posts:delete', 'uploads:write', 'analytics:read', 'profile:write', 'categories:read', 'comments:moderate'},
     'viewer': set(),
 }
 
@@ -40,6 +40,10 @@ def issue_token(user: User) -> str:
 
 async def current_user(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
                        db: AsyncSession = Depends(get_db)) -> User:
+    return await authenticate(request, credentials, db)
+
+
+async def authenticate(request: Request, credentials: HTTPAuthorizationCredentials | None, db: AsyncSession) -> User:
     if not credentials:
         raise session_error('请先登录')
     settings = get_settings()

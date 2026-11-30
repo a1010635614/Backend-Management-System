@@ -16,8 +16,10 @@ LEGACY_REQUIRED = ('backend/app/main.py', 'backend/alembic/env.py', 'backend/ale
             'deploy/docker/docker-compose.yml', 'deploy/scripts/deploy.sh')
 PROFILE_MIGRATION = 'backend/alembic/versions/0004_user_profile.py'
 ADMIN_CORE_MIGRATION = 'backend/alembic/versions/0005_admin_core.py'
+INTERACTION_MIGRATION = 'backend/alembic/versions/0006_comments_likes.py'
 REQUIRED_BY_SCHEMA = {'0003': LEGACY_REQUIRED, '0004': (*LEGACY_REQUIRED, PROFILE_MIGRATION),
-                      '0005': (*LEGACY_REQUIRED, PROFILE_MIGRATION, ADMIN_CORE_MIGRATION)}
+                      '0005': (*LEGACY_REQUIRED, PROFILE_MIGRATION, ADMIN_CORE_MIGRATION),
+                      '0006': (*LEGACY_REQUIRED, PROFILE_MIGRATION, ADMIN_CORE_MIGRATION, INTERACTION_MIGRATION)}
 REQUIRED = REQUIRED_BY_SCHEMA[CURRENT_SCHEMA]
 MAX_FILE = 50 * 1024 * 1024
 MAX_TOTAL = 200 * 1024 * 1024
@@ -144,7 +146,8 @@ def verify(directory, commit):
     if not set(required) <= found:
         raise ArtifactError('Release package is incomplete')
     if ((revision == '0003' and PROFILE_MIGRATION in found) or
-            (revision in ('0003', '0004') and ADMIN_CORE_MIGRATION in found)):
+            (revision in ('0003', '0004') and ADMIN_CORE_MIGRATION in found) or
+            (revision in ('0003', '0004', '0005') and INTERACTION_MIGRATION in found)):
         raise ArtifactError('Release schema does not match its migration inventory')
     return manifest
 

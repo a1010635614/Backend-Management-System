@@ -36,6 +36,12 @@ async def test_custom_backup_restores_exact_rows_and_rejects_overwrite(isolated,
         await connection.execute("UPDATE site_settings SET site_title='恢复后的标题',footer_links='[{\"name\":\"示例\",\"url\":\"https://example.com\"}]'::jsonb WHERE id=1")
     finally:
         await connection.close()
+    connection=await asyncpg.connect(source_url.replace('postgresql+asyncpg://','postgresql://'))
+    try:
+        post_id=await connection.fetchval('SELECT id FROM posts WHERE author_id=$1',user)
+        await connection.execute("INSERT INTO comments(post_id,user_id,author_nickname,author_email,content,ip_hash,status) VALUES($1,$2,'恢复评论','private@example.com','保留回复内容',$3,'approved')",post_id,user,'a'*64)
+        await connection.execute('UPDATE posts SET likes_count=9 WHERE id=$1',post_id)
+    finally: await connection.close()
     settings = {'bin_dir': os.environ['POSTGRES_BIN'], 'host': '127.0.0.1', 'port': port}
     source = PostgresClient([], 'blog_test', 'backupsource', **settings)
     target = PostgresClient([], 'blog_test', 'backuprestore', **settings)
@@ -46,6 +52,7 @@ async def test_custom_backup_restores_exact_rows_and_rejects_overwrite(isolated,
     assert restored == expected
     assert restored['users']['count'] == restored['posts']['count'] == restored['assets']['count'] == 1
     assert restored['categories']['count'] == restored['site_settings']['count'] == 1
+    assert restored['comments']['count']==1 and metadata['schema']=='0006'
     with pytest.raises(DatabaseError, match='not empty'):
         await asyncio.to_thread(target.restore_empty, archive, metadata)
     assert await asyncio.to_thread(target.fingerprint) == expected
@@ -56,7 +63,7 @@ async def test_custom_backup_restores_exact_rows_and_rejects_overwrite(isolated,
         await asyncio.to_thread(target.restore_empty, changed, metadata)
 
 
-@pytest.mark.parametrize('revision',['0003','0004'])
+@pytest.mark.parametrize('revision',['0003','0004','0005'])
 async def test_legacy_backup_restore_does_not_require_0005_tables(isolated,tmp_path,revision):
     url=os.environ['TEST_DATABASE_URL']
     match=re.fullmatch(r'postgresql\+asyncpg://blog_test@127\.0\.0\.1:([0-9]+)/blogtest',url)
@@ -76,4 +83,5 @@ async def test_legacy_backup_restore_does_not_require_0005_tables(isolated,tmp_p
     assert metadata['schema']==revision
     restored=await asyncio.to_thread(target.restore_empty,archive,metadata)
     assert restored==expected and restored['users']['count']==1
-    assert 'categories' not in restored and 'site_settings' not in restored
+    assert ('categories' in restored)==(revision=='0005') and ('site_settings' in restored)==(revision=='0005')
+    assert 'comments' not in restored
