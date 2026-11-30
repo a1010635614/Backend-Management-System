@@ -31,6 +31,7 @@ class RuntimePreparationTests(unittest.TestCase):
         result = build_values(original)
         for key in COPY_KEYS: self.assertEqual(result[key], fixture[key])
         self.assertTrue(result['DATABASE_URL'].startswith('postgresql+asyncpg://'))
+        self.assertEqual(result['SITE_BASE_URL'], 'https://kongqi.xyz')
         self.assertNotEqual(result['JWT_SECRET'], fixture['JWT_SECRET'])
         self.assertNotEqual(result['JWT_SECRET'], build_values(original)['JWT_SECRET'])
         for key in ('FEISHU_WEBHOOK', 'GITHUB_APP_KEY', 'TEST_ONLY_CANDIDATE'):

@@ -12,6 +12,7 @@ from sqlalchemy import text
 # Even collection without an integration harness cannot use local production credentials.
 os.environ.update({
     'APP_ENV': 'test',
+    'SITE_BASE_URL': 'https://blog.example.com',
     'DATABASE_URL': os.getenv('TEST_DATABASE_URL', 'postgresql+asyncpg://test:test@127.0.0.1:1/blogtest'),
     'REDIS_URL': os.getenv('TEST_REDIS_URL', 'redis://127.0.0.1:1/15'),
     'JWT_SECRET': 'test-only-isolated-signing-key-with-48-characters',
@@ -51,7 +52,7 @@ def isolated():
 async def client(isolated, monkeypatch):
     async with asyncio.timeout(15):
         async with engine.begin() as connection:
-            await connection.execute(text('TRUNCATE comments, assets, posts, analytics_events, email_codes, users, categories, site_settings RESTART IDENTITY CASCADE'))
+            await connection.execute(text('TRUNCATE post_tags, tags, comments, assets, posts, analytics_events, email_codes, users, categories, site_settings RESTART IDENTITY CASCADE'))
         async with SessionLocal() as db:
             db.add_all([Category(name='生活随笔', slug='notes'), Category(name='技术', slug='tech')])
             await db.commit()

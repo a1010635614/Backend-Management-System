@@ -12,3 +12,10 @@
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.skeleton{animation:none}}
 
 .post-interactions{max-width:790px;margin:50px 0;min-width:0;overflow-wrap:anywhere}.post-interactions h2{font-size:24px;margin:35px 0 20px}.post-interactions h2 small{font-size:14px}.comment-threads,.comment-replies{list-style:none;padding:0}.comment-threads>li{border-top:1px solid #dce2d3;padding:22px 0}.comment-replies{margin-left:22px;border-left:2px solid #dce2d3;padding-left:18px}.comment{min-width:0;padding:12px 0}.comment strong,.comment .reply-to{white-space:pre-wrap;overflow-wrap:anywhere}.comment time{display:block;font-size:11px;color:#829074}.comment p{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;line-height:1.9}.comment button,.post-interactions>ol button,.comment-form p button{background:transparent;color:#53734c;padding:7px 0;text-decoration:underline}.comment-form{display:grid;gap:18px;margin-top:28px;min-width:0}.comment-form label{display:grid;gap:8px;font-size:13px;min-width:0}.comment-form textarea{box-sizing:border-box;width:100%;min-width:0;max-width:100%;resize:vertical;border:1px solid #dadfd6;background:white;padding:12px;border-radius:6px;font:inherit;line-height:1.7}.comment-form .button{justify-self:start}@media(max-width:650px){.comment-replies{margin-left:8px;padding-left:12px}.post-interactions .pagination{gap:12px}.like-button{max-width:100%;white-space:normal}}
+
+/* Labels remain within the available card/header width on small screens. */
+.tag-cloud,.post-tags{display:flex;flex-wrap:wrap;gap:8px;min-width:0;max-width:100%;margin:14px 0}
+.tag-cloud button,.post-tags a{max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:break-word;border:1px solid var(--line,#deded5);border-radius:14px;padding:5px 10px;font-size:12px}
+.tag-cloud button.selected{background:#e9eddf;border-color:#7c8b65}
+.tag-cloud span{overflow-wrap:anywhere}.pin-badge{display:inline-block;border-radius:5px;background:#f3e5c6;color:#75501d;padding:3px 8px;font-size:12px;margin:6px 0}
+.post-card,.reading-head,.post-grid>*{min-width:0}.post-tags a{color:inherit}.footer-right{flex-wrap:wrap}

@@ -5,6 +5,7 @@ from uuid import UUID
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from app.schemas.tags import normalize_tags
 
 
 class EmailRequest(BaseModel):
@@ -30,6 +31,13 @@ class PostInput(BaseModel):
     category_id: int | None = Field(default=None, gt=0)
     cover_asset_id: UUID | None = None
     status: Literal['draft', 'published'] = 'draft'
+    tags: list[str] = Field(default_factory=list, max_length=8)
+    is_pinned: bool = Field(default=False, strict=True)
+
+    @field_validator('tags', mode='before')
+    @classmethod
+    def canonical_tags(cls, value):
+        return normalize_tags(value)
 
     @field_validator('title', 'summary', 'category')
     @classmethod

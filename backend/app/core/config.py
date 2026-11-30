@@ -1,5 +1,8 @@
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
+import ipaddress
+import re
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -37,6 +40,29 @@ class Settings(BaseSettings):
     cdn_auth_key: str = Field(default='', repr=False)
     baidu_hm_id: str = ''
     analytics_retention_days: int = Field(default=30, ge=1, le=365)
+    site_base_url: str = 'http://localhost:5173'
+
+    @field_validator('site_base_url')
+    @classmethod
+    def public_origin(cls, value):
+        value = value.strip()
+        try:
+            parsed = urlsplit(value)
+            if (not value or any(ord(c) <= 32 or ord(c) == 127 for c in value) or '\\' in value or
+                parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username is not None or
+                parsed.password is not None or parsed.path not in ('', '/') or parsed.query or parsed.fragment or '?' in value or '#' in value):
+                raise ValueError()
+            if parsed.port == 0:
+                raise ValueError()
+            try:
+                ipaddress.ip_address(parsed.hostname)
+            except ValueError:
+                labels = parsed.hostname.encode('idna').decode('ascii').split('.')
+                if not all(re.fullmatch(r'[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?', part) for part in labels):
+                    raise ValueError()
+        except (ValueError, UnicodeError):
+            raise ValueError('SITE_BASE_URL must be a literal HTTP/HTTPS origin without credentials, path, query or fragment') from None
+        return parsed._replace(path='', query='', fragment='').geturl()
 
     @field_validator('database_url')
     @classmethod
@@ -48,6 +74,8 @@ class Settings(BaseSettings):
     @model_validator(mode='after')
     def production_security(self):
         if self.app_env == 'production':
+            if not self.site_base_url.startswith('https://'):
+                raise ValueError('Production requires an explicit HTTPS SITE_BASE_URL')
             if len(self.jwt_secret) < 32 or self.jwt_secret.startswith('development-'):
                 raise ValueError('Production requires a strong JWT_SECRET of at least 32 characters')
             if not self.admin_emails.strip():

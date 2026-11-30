@@ -3,7 +3,7 @@ import {nextTick} from 'vue'
 import axios from 'axios'
 import {ElMessageBox} from 'element-plus'
 import Editor from './Editor.vue'
-import {mountPage,inputValue,clickText,settlePage} from '../lib/page-fixture'
+import {fixtureUser,mountPage,inputValue,clickText,settlePage} from '../lib/page-fixture'
 import {draftKey,readDraft,writeDraft} from '../lib/editor-drafts'
 import type {EditorDraft} from '../lib/editor-drafts'
 let page:Awaited<ReturnType<typeof mountPage>>|undefined
@@ -12,8 +12,9 @@ const post={id:42,title:'深链接文章',summary:'摘要',content:'前后',cate
 let requests:{url:string;body:any}[]=[]
 function handler(config:any){
   const body=typeof config.data==='string'?JSON.parse(config.data):config.data;requests.push({url:config.url,body})
+  if(config.url==='/admin/tags')return {items:[{id:1,name:'vue',slug:'tag-1'}],total:1}
   if(config.url==='/admin/categories')return [{id:1,name:'技术',slug:'tech',sort_order:0,count:1}]
-  if(config.url==='/admin/posts/42')return config.method==='put'?{...post,...body}:post
+  if(config.url==='/admin/posts/42')return config.method==='put'?{...post,...body,tags:(body.tags||[]).map((name:string,index:number)=>({id:index+1,name,slug:`tag-${index+1}`}))}:post
   if(config.url==='/uploads/presign')return {id:identifier,uploadUrl:'https://storage.example.com/upload'}
   if(config.url===`/uploads/${identifier}/complete`)return {id:identifier,filename:'图.png',contentType:'image/png',size:12,url:`/api/media/${identifier}`}
   if(config.url===`/uploads/${identifier}/preview`)return {url:'https://storage.example.com/private-preview'}
@@ -26,6 +27,27 @@ afterEach(async()=>{vi.useRealTimers();await page?.dispose();page=undefined;vi.r
 it('真实工具栏围绕光标选区插入，不追加到正文末尾',async()=>{
   await open();const input=inputValue('Markdown 正文','前文字后');input.setSelectionRange(1,3);clickText('加粗')
   await nextTick();expect(input.value).toBe('前**文字**后');expect(input.selectionStart).toBe(3);expect(input.selectionEnd).toBe(5)
+})
+it('标签允许动态创建中文，保存载荷包含标签；置顶开关仅管理员可见',async()=>{
+  await open();expect(document.querySelector('[aria-label="首页置顶"]')).not.toBeNull()
+  inputValue('文章标签','中文标签')
+  await vi.waitFor(()=>expect([...document.querySelectorAll('.el-select-dropdown__item')].some(node=>node.textContent?.includes('中文标签'))).toBe(true))
+  ;([...document.querySelectorAll('.el-select-dropdown__item')].find(node=>node.textContent?.includes('中文标签')) as HTMLElement).click()
+  inputValue('文章标题','新标签文章');clickText('保存草稿')
+  await vi.waitFor(()=>expect(requests.some(item=>item.body?.tags?.includes('中文标签'))).toBe(true))
+})
+it('editor恢复旧草稿后保存不携带置顶字段，保留服务端标签',async()=>{
+  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as any);requests=[]
+  const server={...post,tags:[{id:2,name:'中文',slug:'tag-2'}],is_pinned:true}
+  page=await mountPage(Editor,config=>{
+    if(config.url==='/admin/posts/42'&&config.method!=='put')return server
+    return handler(config)
+  },'/articles/42/edit',()=>writeDraft({version:1,userId:1,postId:'42',savedAt:Date.now()+1000,baseUpdatedAt:post.updatedAt,assets:[],cover:null,form:{title:'旧草稿',summary:'摘要',content:'本地正文',category_id:1,cover_asset_id:null,status:'draft'}}),{...fixtureUser,role:'editor'})
+  await vi.waitFor(()=>expect((document.querySelector('textarea') as HTMLTextAreaElement)?.value).toBe('本地正文'))
+  expect(document.querySelector('[aria-label="首页置顶"]')).toBeNull();clickText('保存草稿')
+  await vi.waitFor(()=>expect(requests.some(item=>item.body?.title==='旧草稿')).toBe(true))
+  const payload=requests.find(item=>item.body?.title==='旧草稿')!.body
+  expect(payload.tags).toEqual(['中文']);expect(payload).not.toHaveProperty('is_pinned')
 })
 it('图片粘贴与拖拽完成直传后插入光标，上传时阻止保存发布且不向COS传token',async()=>{
   await open();let finish!:(value:any)=>void

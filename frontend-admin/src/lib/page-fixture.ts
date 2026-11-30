@@ -10,10 +10,10 @@ import {useAuthStore} from '../stores/auth'
 import type {User} from './types'
 export const fixtureUser:User={id:1,email:'admin@example.com',role:'admin',nickname:null,bio:null,avatar_asset_id:null,permissions:['posts:read','posts:write','posts:delete','categories:read','categories:manage','site:manage','comments:moderate']}
 export async function settlePage(){for(let i=0;i<4;i++)await nextTick();await new Promise(resolve=>setTimeout(resolve,0))}
-export async function mountPage(component:Component,handler:(config:any)=>unknown|Promise<unknown>,path='/articles/42/edit',prepare?:()=>void){
+export async function mountPage(component:Component,handler:(config:any)=>unknown|Promise<unknown>,path='/articles/42/edit',prepare?:()=>void,user:User=fixtureUser){
   localStorage.clear();localStorage.setItem('blog-token','fixture-token')
   prepare?.()
-  const pinia=createPinia();setActivePinia(pinia);const auth=useAuthStore(pinia);auth.user={...fixtureUser};auth.ready=true
+  const pinia=createPinia();setActivePinia(pinia);const auth=useAuthStore(pinia);auth.user={...user};auth.ready=true
   http.defaults.adapter=async config=>({data:await handler(config),config,status:200,statusText:'OK',headers:{}})
   const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',redirect:'/page'},{path:'/articles/:id/edit',component},{path:'/articles/new',component},{path:'/page',component},{path:'/login',component:{template:'<p>登录</p>'}}]})
   const app=createApp({render:()=>h(RouterView)});app.use(pinia);app.use(router);await router.push(path)

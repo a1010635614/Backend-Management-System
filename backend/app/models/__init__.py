@@ -25,7 +25,8 @@ class Post(Base):
     __tablename__ = 'posts'
     __table_args__ = (CheckConstraint("status IN ('draft','published')", name='ck_posts_status'),
                       CheckConstraint('reading_time_minutes >= 1', name='ck_posts_reading_time_positive'),
-                      CheckConstraint('likes_count >= 0', name='ck_posts_likes_count_nonnegative'))
+                      CheckConstraint('likes_count >= 0', name='ck_posts_likes_count_nonnegative'),
+                      Index('ix_posts_status_pinned_created_id', 'status', 'is_pinned', 'created_at', 'id'))
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(180))
     summary: Mapped[str] = mapped_column(String(500))
@@ -40,8 +41,32 @@ class Post(Base):
     views: Mapped[int] = mapped_column(BigInteger, default=0)
     likes: Mapped[int] = mapped_column(BigInteger, default=0)
     likes_count: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class Tag(Base):
+    __tablename__ = 'tags'
+    __table_args__ = (
+        PrimaryKeyConstraint('id', name='pk_tags'),
+        UniqueConstraint('name', name='uq_tags_name'),
+        UniqueConstraint('slug', name='uq_tags_slug'),
+        CheckConstraint('char_length(name) BETWEEN 1 AND 24', name='ck_tags_name_length'),
+        CheckConstraint("char_length(slug) BETWEEN 1 AND 64 AND slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'", name='ck_tags_slug_format'),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(24))
+    slug: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PostTag(Base):
+    __tablename__ = 'post_tags'
+    __table_args__ = (PrimaryKeyConstraint('post_id', 'tag_id', name='pk_post_tags'),
+                      Index('ix_post_tags_tag_id', 'tag_id'))
+    post_id: Mapped[int] = mapped_column(ForeignKey('posts.id', name='fk_post_tags_post_id', ondelete='CASCADE'), primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey('tags.id', name='fk_post_tags_tag_id', ondelete='CASCADE'), primary_key=True)
 
 
 class Comment(Base):

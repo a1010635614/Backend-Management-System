@@ -12,7 +12,8 @@ import threading
 from schema import DATABASE_SCHEMAS
 
 TABLE_KEYS = {'users': 'id', 'posts': 'id', 'assets': 'id', 'analytics_events': 'id',
-              'email_codes': 'id', 'alembic_version': 'version_num', 'categories': 'id', 'site_settings': 'id', 'comments': 'id'}
+              'email_codes': 'id', 'alembic_version': 'version_num', 'categories': 'id', 'site_settings': 'id', 'comments': 'id',
+              'tags': 'id', 'post_tags': ('post_id', 'tag_id')}
 
 
 class DatabaseError(RuntimeError):
@@ -90,17 +91,19 @@ class PostgresClient:
         if revision is None: return {}
         result = {}
         for table, key in TABLE_KEYS.items():
-            if table in ('categories', 'site_settings') and (revision not in ('0005', '0006') or legacy_data): continue
-            if table == 'comments' and (revision != '0006' or legacy_data): continue
+            if table in ('categories', 'site_settings') and (revision not in ('0005', '0006', '0007') or legacy_data): continue
+            if table == 'comments' and (revision not in ('0006', '0007') or legacy_data): continue
+            if table in ('tags', 'post_tags') and (revision != '0007' or legacy_data): continue
             if revision == '0001' and table == 'assets': continue
             if legacy_data and table == 'alembic_version': continue
             projection = 'to_jsonb(t)'
             if legacy_data and table == 'users':
                 projection += " - ARRAY['role','is_active','nickname','avatar_asset_id','bio']"
             elif legacy_data and table == 'posts':
-                projection += " - ARRAY['status','author_id','updated_at','category_id','cover_asset_id','reading_time_minutes','likes_count']"
+                projection += " - ARRAY['status','author_id','updated_at','category_id','cover_asset_id','reading_time_minutes','likes_count','is_pinned']"
+            order = ','.join('"' + column + '"' for column in (key if isinstance(key, tuple) else (key,)))
             sql = ("SET timezone='UTC'; SET statement_timeout='60s'; SET lock_timeout='10s'; "
-                   f'COPY (SELECT ({projection})::text FROM public."{table}" t ORDER BY "{key}") TO STDOUT;')
+                   f'COPY (SELECT ({projection})::text FROM public."{table}" t ORDER BY {order}) TO STDOUT;')
             with tempfile.TemporaryFile() as errors:
                 process = subprocess.Popen(self.command('psql', '-XqAt', '-v', 'ON_ERROR_STOP=1',
                     *self.connection, '-c', sql), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

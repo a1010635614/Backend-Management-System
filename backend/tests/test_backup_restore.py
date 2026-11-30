@@ -40,7 +40,10 @@ async def test_custom_backup_restores_exact_rows_and_rejects_overwrite(isolated,
     try:
         post_id=await connection.fetchval('SELECT id FROM posts WHERE author_id=$1',user)
         await connection.execute("INSERT INTO comments(post_id,user_id,author_nickname,author_email,content,ip_hash,status) VALUES($1,$2,'恢复评论','private@example.com','保留回复内容',$3,'approved')",post_id,user,'a'*64)
-        await connection.execute('UPDATE posts SET likes_count=9 WHERE id=$1',post_id)
+        await connection.execute('UPDATE posts SET likes_count=9,is_pinned=true WHERE id=$1',post_id)
+        for name,slug in (('恢复标签二','tag-2'),('恢复标签一','tag-1')):
+            tag_id=await connection.fetchval('INSERT INTO tags(name,slug) VALUES($1,$2) RETURNING id',name,slug)
+            await connection.execute('INSERT INTO post_tags(post_id,tag_id) VALUES($1,$2)',post_id,tag_id)
     finally: await connection.close()
     settings = {'bin_dir': os.environ['POSTGRES_BIN'], 'host': '127.0.0.1', 'port': port}
     source = PostgresClient([], 'blog_test', 'backupsource', **settings)
@@ -52,7 +55,8 @@ async def test_custom_backup_restores_exact_rows_and_rejects_overwrite(isolated,
     assert restored == expected
     assert restored['users']['count'] == restored['posts']['count'] == restored['assets']['count'] == 1
     assert restored['categories']['count'] == restored['site_settings']['count'] == 1
-    assert restored['comments']['count']==1 and metadata['schema']=='0006'
+    assert restored['comments']['count']==1 and metadata['schema']=='0007'
+    assert restored['tags']['count']==restored['post_tags']['count']==2
     with pytest.raises(DatabaseError, match='not empty'):
         await asyncio.to_thread(target.restore_empty, archive, metadata)
     assert await asyncio.to_thread(target.fingerprint) == expected
@@ -63,7 +67,7 @@ async def test_custom_backup_restores_exact_rows_and_rejects_overwrite(isolated,
         await asyncio.to_thread(target.restore_empty, changed, metadata)
 
 
-@pytest.mark.parametrize('revision',['0003','0004','0005'])
+@pytest.mark.parametrize('revision',['0003','0004','0005','0006'])
 async def test_legacy_backup_restore_does_not_require_0005_tables(isolated,tmp_path,revision):
     url=os.environ['TEST_DATABASE_URL']
     match=re.fullmatch(r'postgresql\+asyncpg://blog_test@127\.0\.0\.1:([0-9]+)/blogtest',url)
@@ -78,10 +82,14 @@ async def test_legacy_backup_restore_does_not_require_0005_tables(isolated,tmp_p
     assert result.returncode==0,(result.stdout+result.stderr).decode(errors='replace')
     source=PostgresClient([],'blog_test',source_name,**settings);target=PostgresClient([],'blog_test',target_name,**settings)
     await asyncio.to_thread(source.query,"INSERT INTO users(email,role) VALUES('legacy-restore@example.com','editor');")
+    if revision=='0006':
+        await asyncio.to_thread(source.query,"INSERT INTO posts(title,summary,content,category,read_minutes,views,likes,likes_count) VALUES('历史六','摘要','正文','技术',1,3,4,9); INSERT INTO comments(post_id,author_nickname,content,ip_hash,status) SELECT id,'历史评论','正文',repeat('a',64),'approved' FROM posts;")
     archive=tmp_path/('schema-'+revision+'.dump');expected=await asyncio.to_thread(source.fingerprint)
     metadata=await asyncio.to_thread(source.dump,archive,source_commit='b'*40)
     assert metadata['schema']==revision
     restored=await asyncio.to_thread(target.restore_empty,archive,metadata)
     assert restored==expected and restored['users']['count']==1
-    assert ('categories' in restored)==(revision=='0005') and ('site_settings' in restored)==(revision=='0005')
-    assert 'comments' not in restored
+    assert ('categories' in restored)==(revision in ('0005','0006')) and ('site_settings' in restored)==(revision in ('0005','0006'))
+    assert ('comments' in restored)==(revision=='0006')
+    if revision=='0006':assert restored['comments']['count']==restored['posts']['count']==1
+    assert 'tags' not in restored and 'post_tags' not in restored

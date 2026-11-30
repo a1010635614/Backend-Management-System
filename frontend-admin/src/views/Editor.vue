@@ -12,14 +12,26 @@ import {applyTool,insertText} from '../lib/editor-tools'
 import type {EditorTool} from '../lib/editor-tools'
 import {draftKey,readDraft,removeDraft,writeDraft} from '../lib/editor-drafts'
 import type {EditorForm} from '../lib/editor-drafts'
-import type {Attachment,Category,Post} from '../lib/types'
+import type {Attachment,Category,Page,Post,Tag} from '../lib/types'
+import {normalizeTags} from '../lib/tags'
 
 const auth=useAuthStore(),editingSession=auth.token,userId=auth.user!.id
 const route=useRoute(),router=useRouter(),formRef=ref<FormInstance>(),bodyInput=ref<InputInstance>()
 const fileInput=ref<HTMLInputElement>(),coverInput=ref<HTMLInputElement>()
-const empty=():EditorForm=>({title:'',summary:'',category_id:null,cover_asset_id:null,content:'',status:'draft'})
+const empty=():EditorForm=>({title:'',summary:'',category_id:null,cover_asset_id:null,content:'',status:'draft',tags:[],is_pinned:false})
 const form=reactive<EditorForm>(empty()),categories=ref<Category[]>([]),assets=ref<Attachment[]>([]),cover=ref<Attachment|null>(null)
 const previews=ref<Record<string,string>>({}),localCover=ref(''),baseline=ref(''),baseUpdatedAt=ref('')
+const tagOptions=ref<Tag[]>([]),tagError=ref(''),tagsLoading=ref(false)
+const tagNames=computed(()=>[...new Set([...(form.tags||[]),...tagOptions.value.map(item=>item.name)])])
+let tagRequest=0
+let validTags:string[]=[]
+async function loadTags(q='',version=generation){
+  const request=++tagRequest;tagsLoading.value=true
+  try{const {data}=await http.get<Page<Tag>>('/admin/tags',{params:{q,page_size:100},signal:controller.signal});current(version);if(request===tagRequest){tagOptions.value=data.items;tagError.value=''}}
+  catch{if(request===tagRequest&&version===generation)tagError.value='标签选项暂不可用，仍可直接输入新标签'}
+  finally{if(request===tagRequest)tagsLoading.value=false}
+}
+function changeTags(){try{form.tags=normalizeTags(form.tags);validTags=[...form.tags]}catch(failure){form.tags=[...validTags];ElMessage.error(errorMessage(failure))}}
 const loading=ref(false),saving=ref(false),pending=ref(0),progress=ref(0),error=ref(''),previewError=ref(''),draftNotice=ref(''),draftConflict=ref(false)
 const html=computed(()=>renderMarkdown(form.content,assets.value,previews.value))
 const dirty=computed(()=>!!baseline.value&&JSON.stringify(form)!==baseline.value)
@@ -57,11 +69,12 @@ watch(()=>route.params.id,async id=>{
     const result=await http.get<Category[]>('/admin/categories',{signal:controller.signal});current(version);categories.value=result.data
     if(id){
       const {data}=await http.get<Post>(`/admin/posts/${id}`,{signal:controller.signal});current(version)
-      Object.assign(form,{title:data.title,summary:data.summary,category_id:data.category_id??null,cover_asset_id:data.cover_asset_id??null,content:data.content||'',status:data.status})
+      Object.assign(form,{title:data.title,summary:data.summary,category_id:data.category_id??null,cover_asset_id:data.cover_asset_id??null,content:data.content||'',status:data.status,tags:(data.tags||[]).map(item=>item.name),is_pinned:!!data.is_pinned})
       assets.value=data.attachments||[];cover.value=data.cover||null;baseUpdatedAt.value=data.updatedAt||''
     }
     baseline.value=JSON.stringify(form)
-    const draft=readDraft(userId,postKey)
+    const draft=readDraft(userId,postKey,form)
+    if(draft&&auth.user?.role!=='admin')draft.form.is_pinned=form.is_pinned
     if(draft&&JSON.stringify(draft.form)!==baseline.value&&(draft.savedAt>Date.parse(baseUpdatedAt.value||'1970-01-01')||draft.baseUpdatedAt!==baseUpdatedAt.value)){
       restoring=true
       try{
@@ -70,7 +83,7 @@ watch(()=>route.params.id,async id=>{
         current(version);Object.assign(form,draft.form);assets.value=draft.assets;cover.value=draft.cover;draftNotice.value='已恢复本地草稿，请核对后保存'
       }catch{if(version===generation&&auth.token===editingSession)removeDraft(userId,postKey)}finally{restoring=false}
     }else if(draft){removeDraft(userId,postKey)}
-    current(version);void refreshPreviews(version)
+    current(version);validTags=[...(form.tags||[])];void refreshPreviews(version);void loadTags('',version)
   }catch(failure){if(version===generation&&auth.token===editingSession)error.value=errorMessage(failure)}
   finally{if(version===generation)loading.value=false}
 },{immediate:true})
@@ -109,9 +122,11 @@ async function save(status:'draft'|'published'){
   try{
     if(!await formRef.value?.validate().catch(()=>false))return
     current(version)
-    const payload={...form,status}
+    form.tags=normalizeTags(form.tags||[])
+    const payload={...form,tags:form.tags,status}
+    if(auth.user?.role!=='admin')delete payload.is_pinned
     const response=key!=='new'?await http.put<Post>(`/admin/posts/${key}`,payload,{signal:controller.signal}):await http.post<Post>('/admin/posts',payload,{signal:controller.signal})
-    current(version);form.status=status;baseline.value=JSON.stringify(payload);baseUpdatedAt.value=response.data.updatedAt
+    current(version);form.status=status;form.tags=(response.data.tags||[]).map(item=>item.name);form.is_pinned=!!response.data.is_pinned;baseline.value=JSON.stringify(form);baseUpdatedAt.value=response.data.updatedAt
     try{removeDraft(userId,key)}catch{draftNotice.value='已保存到服务器，但本地草稿清理失败'}
     draftConflict.value=false;ElMessage.success(status==='published'?'文章已发布':'草稿已保存')
     if(key==='new')await router.replace(`/articles/${response.data.id}/edit`)
@@ -141,6 +156,8 @@ onBeforeUnmount(()=>{persist();active=false;generation++;cancelTimer();controlle
       <el-card shadow="never" class="editor-info"><el-form-item label="文章标题" prop="title"><el-input v-model="form.title" aria-label="文章标题" maxlength="180" show-word-limit/></el-form-item>
         <div class="editor-info-row"><el-form-item label="文章分类"><el-select v-model="form.category_id" clearable placeholder="未分类" aria-label="文章分类" @clear="form.category_id=null"><el-option v-for="item in categories" :key="item.id" :value="item.id" :label="item.name"/></el-select></el-form-item><el-form-item label="摘要" prop="summary"><el-input v-model="form.summary" aria-label="摘要" maxlength="500" show-word-limit/></el-form-item></div>
         <el-form-item label="文章封面"><div><img v-if="coverPreview" :src="coverPreview" alt="封面预览" class="cover-preview"/><p v-else>{{form.cover_asset_id?'封面预览暂不可用':'未设置封面'}}</p><input ref="coverInput" type="file" aria-label="选择封面" accept="image/jpeg,image/png,image/webp" hidden @change="choose($event,true)"/><el-button :disabled="saving||pending>0||loading" @click="coverInput?.click()">上传或更换封面</el-button><el-button :disabled="saving||pending>0" @click="clearCover">清空封面</el-button><p class="editor-help">JPG / PNG / WebP · 10MiB 以内；草稿封面仅授权预览。</p></div></el-form-item>
+        <el-form-item label="文章标签"><el-select v-model="form.tags" multiple filterable allow-create remote :remote-method="loadTags" :loading="tagsLoading" :multiple-limit="8" default-first-option aria-label="文章标签" placeholder="选择或输入标签" @change="changeTags"><el-option v-for="name in tagNames" :key="name" :label="name" :value="name"/></el-select><p class="editor-help">最多8个，每个1～24个字符；英文统一小写，中文可直接输入。</p><p v-if="tagError" role="status">{{tagError}}</p></el-form-item>
+        <el-form-item v-if="auth.user?.role==='admin'" label="首页置顶"><el-switch v-model="form.is_pinned" aria-label="首页置顶"/></el-form-item>
       </el-card>
       <div class="editor-grid"><el-card shadow="never"><template #header><div class="card-heading"><span>Markdown 正文</span></div><div class="editor-toolbar" role="toolbar" aria-label="Markdown 工具栏"><el-button v-for="item in tools" :key="item.key" text size="small" :disabled="loading||saving" @mousedown.prevent @click="tool(item.key)">{{item.label}}</el-button><el-button text size="small" :disabled="loading||saving" @mousedown.prevent @click="fileInput?.click()">插入附件</el-button></div></template>
           <input ref="fileInput" type="file" multiple aria-label="选择正文附件" accept="image/jpeg,image/png,image/webp,application/pdf" hidden @change="choose($event)"/>

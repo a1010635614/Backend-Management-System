@@ -19,3 +19,9 @@ it('未公开或不存在文章返回404，不显示空白封面块',async()=>{
   page=await mountRoute('/posts/404',request=>request.url==='/posts/404'?responseError(request,404,'文章不存在'):defaultResponse(request))
   await vi.waitFor(()=>expect(document.body.textContent).toContain('这篇文章暂未公开或已不存在'));expect(document.querySelector('.detail-cover')).toBeNull();expect(document.title).toBe('文章未找到 - 测试纸间')
 })
+it('详情标签与置顶使用安全文本和真实筛选链接',async()=>{
+  page=await mountRoute('/posts/42',request=>request.url==='/posts/42'?{...post,is_pinned:true,tags:[{id:1,name:'<img onerror=alert(1)>',slug:'tag-1'}]}:defaultResponse(request))
+  await vi.waitFor(()=>expect(document.querySelector('.post-tags a')).not.toBeNull())
+  expect(document.querySelector('.post-tags img')).toBeNull();expect(document.querySelector('.post-tags a')?.textContent).toContain('<img onerror=')
+  expect(document.querySelector('.post-tags a')?.getAttribute('href')).toBe('/?tag=tag-1');expect(document.querySelector('.pin-badge')?.textContent).toBe('置顶')
+})

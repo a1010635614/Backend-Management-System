@@ -12,6 +12,7 @@ export const site={site_title:'测试纸间',site_subtitle:'慢慢阅读',announ
 export const post={id:42,title:'测试文章',summary:'摘要内容',category:'技术',category_slug:'tech',category_id:1,cover_asset_id:null,reading_time_minutes:3,readMinutes:3,status:'published',views:7,likes:0,createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z',content:'## 中文标题\n\n正文\n\n### 小节\n\n```py\nprint("hello")\n```',attachments:[],author:{nickname:'作者昵称',avatar_asset_id:null,bio:'作者简介'},prev_post:{id:43,title:'较新文章'},next_post:{id:41,title:'较旧文章'}}
 export function responseError(config:any,status:number,detail='fixture failure'):never{throw new AxiosError(detail,'ERR_BAD_RESPONSE',config,undefined,{config,status,statusText:'fixture',headers:{},data:{detail}})}
 export function defaultResponse(config:any):unknown{
+  if(config.url==='/tags')return [{id:1,name:'中文标签',slug:'tag-1',count:1}]
   if(/\/comments$/.test(config.url))return {items:[],total:0,comment_total:0,page:1,pageSize:20}
   if(config.url==='/site/config')return site
   if(config.url==='/categories')return [{id:1,name:'技术',slug:'tech',sort_order:0,count:1}]

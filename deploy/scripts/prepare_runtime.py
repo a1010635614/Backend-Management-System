@@ -58,6 +58,7 @@ def build_values(original, host='kongqi.xyz'):
         'POSTGRES_PASSWORD': password, 'DATABASE_URL': f'postgresql+asyncpg://blog:{password}@postgres:5432/blog',
         'REDIS_PASSWORD': redis_password, 'REDIS_URL': f'redis://:{redis_password}@redis:6379/0',
         'JWT_SECRET': jwt, 'ALLOWED_HOSTS': host + ',localhost,127.0.0.1',
+        'SITE_BASE_URL': 'https://' + host,
         'CORS_ORIGINS': 'https://' + host, 'AUTH_CAPTCHA_REQUIRED': 'true',
         'GATEWAY_PORT': '18080', 'BACKEND_PORT': '18000', **copied}
     # Validate the allowed character set before opening any file for writing.

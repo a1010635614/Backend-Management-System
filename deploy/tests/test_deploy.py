@@ -19,7 +19,7 @@ class DeploymentTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name)
         self.envfile = self.base / 'test.env'
-        self.envfile.write_text('# independent fixture; no production credentials\n')
+        self.envfile.write_text('# independent fixture; no production credentials\nSITE_BASE_URL=https://blog.example.com\n')
         self.envfile.chmod(0o600)
         self.deployment = Deployment(self.base / 'host', self.envfile, 'blog-test-release', 18082, 18002, 'localhost')
         self.source = self.base / 'source'
@@ -119,13 +119,33 @@ class DeploymentTests(unittest.TestCase):
         marker.chmod(0o640)
         self.assertFalse(self.deployment.import_verified(self.commit))
 
+    def test_0007_public_origin_is_checked_before_build_or_container_switch(self):
+        for value in ('', 'http://blog.example.com', 'https://bad.example/path', 'https://x@y.example',
+                      'https://bad.example#fragment', 'https://${RUNNER_HOST}', 'https://bad\\host', 'https://x.example:0'):
+            with self.subTest(value=value):
+                self.envfile.write_text('SITE_BASE_URL=' + value + '\n')
+                self.deployment.compose.reset_mock();self.deployment.backup.reset_mock()
+                with self.assertRaisesRegex(self.error, '0007 preflight.*SITE_BASE_URL'):
+                    self.deployment.deploy(self.directory, self.commit, initialize_empty=True)
+                self.deployment.compose.assert_not_called();self.deployment.backup.assert_not_called()
+                self.assertFalse((self.deployment.root/'current').exists())
+
+    def test_old_release_preflight_does_not_require_new_runtime_key(self):
+        release=self.deployment.stage(self.directory,self.commit)
+        manifest=json.loads((release/'.release-manifest.json').read_text())
+        self.envfile.write_text('# old environment without SITE_BASE_URL\n')
+        for revision in ('0003','0004','0005','0006'):
+            manifest['schema_revision']=revision
+            (release/'.release-manifest.json').write_text(json.dumps(manifest))
+            self.deployment.validate_public_origin(release)
+
     def test_runner_environment_cannot_override_runtime_credentials_or_docker_host(self):
         release = self.deployment.releases / self.commit
         with patch.dict(os.environ, {'DATABASE_URL': 'wrong-fixture', 'MAIL_PASSWORD': 'wrong-fixture',
-                                     'DOCKER_HOST': 'tcp://wrong-fixture:2375', 'GATEWAY_PORT': '9999',
+                                     'SITE_BASE_URL': 'https://poison.example', 'DOCKER_HOST': 'tcp://wrong-fixture:2375', 'GATEWAY_PORT': '9999',
                                      'PYTHON_PACKAGE_INDEX': 'https://runner-fixture.invalid/simple/'}):
             command, env = self.deployment.compose_settings(release)
-        for name in ('DATABASE_URL', 'MAIL_PASSWORD', 'DOCKER_HOST', 'PYTHON_PACKAGE_INDEX'):
+        for name in ('DATABASE_URL', 'MAIL_PASSWORD', 'DOCKER_HOST', 'PYTHON_PACKAGE_INDEX', 'SITE_BASE_URL'):
             self.assertNotIn(name, env)
         self.assertEqual(env['GATEWAY_PORT'], str(self.deployment.gateway_port))
         self.assertIn(str(self.envfile), command)

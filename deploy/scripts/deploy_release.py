@@ -9,6 +9,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import ipaddress
+from urllib.parse import urlsplit
 
 from artifact import ArtifactError, commit_id, extract, verify
 from database_tools import DatabaseError, PostgresClient, deployment_lock
@@ -26,7 +28,7 @@ RUNTIME_KEYS = '''APP_ENV POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD DATABASE_U
 REDIS_PASSWORD REDIS_URL JWT_SECRET JWT_EXP_MINUTES ADMIN_EMAILS ALLOWED_HOSTS CORS_ORIGINS
 AUTH_CAPTCHA_REQUIRED GEETEST_ID GEETEST_KEY MAIL_HOST MAIL_PORT MAIL_USERNAME MAIL_PASSWORD
 MAIL_FROM COS_REGION COS_BUCKET COS_SECRET_ID COS_SECRET_KEY CDN_BASE_URL CDN_AUTH_KEY
-BAIDU_HM_ID PYTHON_PACKAGE_INDEX DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH'''.split()
+BAIDU_HM_ID SITE_BASE_URL PYTHON_PACKAGE_INDEX DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH'''.split()
 
 
 def protected_directory(path):
@@ -167,6 +169,34 @@ class Deployment:
             self.compose(release, 'build', service)
         self.assets(release)
 
+    def validate_public_origin(self, release):
+        # This gate applies only to new releases. Old backups and app rollback
+        # need neither the new configuration nor a new migrate image.
+        manifest = json.loads((release / '.release-manifest.json').read_text())
+        if manifest.get('schema_revision') != '0007':
+            return
+        value = ''
+        for line in self.envfile.read_text(encoding='utf-8-sig').splitlines():
+            match = re.fullmatch(r'\s*SITE_BASE_URL\s*=\s*(.*?)\s*', line)
+            if match:
+                value = match[1]
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in ('\"', "'"):
+                    value = value[1:-1]
+        try:
+            parsed = urlsplit(value)
+            if (parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None or
+                parsed.password is not None or parsed.path not in ('', '/') or '?' in value or '#' in value or
+                '\\' in value or '$' in value or any(ord(c) <= 32 or ord(c) == 127 for c in value) or parsed.port == 0):
+                raise ValueError()
+            try:
+                ipaddress.ip_address(parsed.hostname)
+            except ValueError:
+                if not all(re.fullmatch(r'[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?', label)
+                           for label in parsed.hostname.encode('idna').decode('ascii').split('.')):
+                    raise ValueError()
+        except (ValueError, UnicodeError):
+            raise DeployError('0007 preflight: configure a literal, valid HTTPS SITE_BASE_URL in runtime.env before deployment; no containers were switched') from None
+
     def publish(self, release):
         """Publish metadata after checks, without changing Nginx or database state."""
         pending = self.root / '.current-next'
@@ -200,6 +230,7 @@ class Deployment:
             if previous is None and not initialize_empty and not self.import_verified(commit):
                 raise DeployError('First deployment requires a verified data import or explicit --initialize-empty')
             release = self.stage(directory, commit)
+            self.validate_public_origin(release)
             self.build(release)
             self.compose(release, 'up', '-d', '--no-build', '--pull', 'never', '--wait', 'postgres', 'redis')
             self.backup(release)
@@ -235,5 +266,7 @@ def main():
 
 if __name__ == '__main__':
     try: main()
-    except (ArtifactError, DeployError, DatabaseError, OSError, ValueError, subprocess.SubprocessError):
+    except DeployError as error:
+        raise SystemExit('Compose release stopped: ' + str(error)) from None
+    except (ArtifactError, DatabaseError, OSError, ValueError, subprocess.SubprocessError):
         raise SystemExit('Compose release stopped. Inspect the failed step; secrets were not printed by the deployer.') from None

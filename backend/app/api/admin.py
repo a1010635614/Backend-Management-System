@@ -11,6 +11,7 @@ from app.models import Asset, Category, Post, User
 from app.schemas import PostInput, PostStatusInput, UserUpdate
 from app.services.storage import asset_ids, asset_view, validate_assets
 from app.services.writing import category_names, category_values, reading_minutes, validate_cover
+from app.services.tags import post_tags, replace_tags, tag_filter
 
 router = APIRouter(prefix='/api/admin', tags=['后台管理'])
 ADMIN_ROUTES = (
@@ -41,7 +42,7 @@ def own_post(post: Post, user: User):
 async def list_posts(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
                      status: Literal['draft', 'published'] | None = None,
                      category_id: int | None = Query(None, gt=0), category: str = Query('', max_length=40),
-                     q: str = Query('', max_length=100),
+                     q: str = Query('', max_length=100), tag: str = Query('', max_length=64),
                      user: User = Depends(require('posts:read')), db: AsyncSession = Depends(get_db)):
     filters = [] if user.role == 'admin' else [Post.author_id == user.id]
     if status:
@@ -53,11 +54,14 @@ async def list_posts(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1
     if q.strip():
         pattern = '%' + q.strip().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
         filters.append(Post.title.ilike(pattern, escape='\\') | Post.summary.ilike(pattern, escape='\\'))
+    if tag.strip():
+        filters.append(tag_filter(tag))
     total = await db.scalar(select(func.count()).select_from(Post).where(*filters))
     rows = (await db.scalars(select(Post).where(*filters).order_by(Post.updated_at.desc(), Post.id.desc())
                              .offset((page - 1) * page_size).limit(page_size))).all()
     names = await category_names(rows, db)
-    return {'items': [post_view(post, names=names) for post in rows], 'total': total, 'page': page, 'pageSize': page_size}
+    tags = await post_tags(rows, db)
+    return {'items': [post_view(post, names=names, tags=tags[post.id]) for post in rows], 'total': total, 'page': page, 'pageSize': page_size}
 
 
 @router.get('/posts/{post_id}')
@@ -69,23 +73,28 @@ async def get_post(post_id: int, user: User = Depends(require('posts:read')), db
     ids = asset_ids(post.content)
     assets = (await db.scalars(select(Asset).where(Asset.id.in_(ids), Asset.state == 'ready'))).all() if ids else []
     cover = await db.get(Asset, post.cover_asset_id) if post.cover_asset_id else None
-    return {**post_view(post, True, await category_names([post], db)), 'attachments': [asset_view(asset) for asset in assets],
+    tags = await post_tags([post], db)
+    return {**post_view(post, True, await category_names([post], db), tags[post.id]), 'attachments': [asset_view(asset) for asset in assets],
             'cover': asset_view(cover) if cover and cover.state == 'ready' else None}
 
 
 @router.post('/posts', status_code=201)
 async def create_post(body: PostInput, user: User = Depends(require('posts:write')), db: AsyncSession = Depends(get_db)):
+    if body.is_pinned and user.role != 'admin':
+        raise HTTPException(403, '只有管理员可以变更置顶状态')
     classification = await category_values(body, db, creating=True)
     await validate_assets(body.content, user, db)
     cover = str(body.cover_asset_id) if body.cover_asset_id else None
     await validate_cover(cover, user, db)
     minutes = reading_minutes(body.content)
-    post = Post(**body.model_dump(exclude={'category', 'category_id', 'cover_asset_id'}), **classification,
+    post = Post(**body.model_dump(exclude={'category', 'category_id', 'cover_asset_id', 'tags'}), **classification,
                 cover_asset_id=cover, author_id=user.id, read_minutes=minutes, reading_time_minutes=minutes)
     db.add(post)
+    await db.flush()
+    await replace_tags(post, body.tags, db)
     await db.commit()
     await db.refresh(post)
-    return post_view(post, True, await category_names([post], db))
+    return post_view(post, True, await category_names([post], db), (await post_tags([post], db))[post.id])
 
 
 @router.put('/posts/{post_id}')
@@ -101,14 +110,20 @@ async def edit_post(post_id: int, body: PostInput, user: User = Depends(require(
         raise HTTPException(404, '文章不存在')
     own_post(post, user)
     await validate_assets(body.content, user, db)
+    if 'is_pinned' in body.model_fields_set and body.is_pinned != post.is_pinned and user.role != 'admin':
+        raise HTTPException(403, '只有管理员可以变更置顶状态')
     cover = (str(body.cover_asset_id) if body.cover_asset_id else None) if 'cover_asset_id' in body.model_fields_set else post.cover_asset_id
     await validate_cover(cover, user, db)
-    for key, value in {**body.model_dump(exclude={'category', 'category_id', 'cover_asset_id'}), **classification, 'cover_asset_id': cover}.items():
+    for key, value in {**body.model_dump(exclude={'category', 'category_id', 'cover_asset_id', 'tags', 'is_pinned'}), **classification, 'cover_asset_id': cover}.items():
         setattr(post, key, value)
+    if 'is_pinned' in body.model_fields_set:
+        post.is_pinned = body.is_pinned
+    if 'tags' in body.model_fields_set:
+        await replace_tags(post, body.tags, db)
     post.read_minutes = post.reading_time_minutes = reading_minutes(post.content)
     await db.commit()
     await db.refresh(post)
-    return post_view(post, True, await category_names([post], db))
+    return post_view(post, True, await category_names([post], db), (await post_tags([post], db))[post.id])
 
 
 @router.patch('/posts/{post_id}/status')
@@ -125,7 +140,7 @@ async def change_status(post_id: int, body: PostStatusInput, user: User = Depend
     post.read_minutes = post.reading_time_minutes = reading_minutes(post.content)
     await db.commit()
     await db.refresh(post)
-    return post_view(post, names=await category_names([post], db))
+    return post_view(post, names=await category_names([post], db), tags=(await post_tags([post], db))[post.id])
 
 
 @router.delete('/posts/{post_id}', status_code=204)

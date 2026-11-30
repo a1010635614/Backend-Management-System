@@ -28,3 +28,17 @@ it('搜索发送组合参数；状态操作确认后发送PATCH，进行中防�
   expect(JSON.parse(requests.find(item=>item.method==='patch').data)).toEqual({status:'published'})
   finish({...post,status:'published'});await vi.waitFor(()=>expect(requests.filter(item=>item.url==='/admin/posts').length).toBeGreaterThan(2))
 })
+it('标签筛选传slug并显示安全标签与置顶标识',async()=>{
+  const requests:any[]=[]
+  page=await mountPage(Articles,request=>{
+    requests.push(request)
+    if(request.url==='/admin/tags')return {items:[{id:1,name:'中文',slug:'tag-1'}],total:1}
+    if(request.url==='/admin/categories')return []
+    return {items:[{id:42,title:'置顶文章',summary:'摘要',category:'技术',status:'draft',views:1,updatedAt:'2026-01-01',is_pinned:true,tags:[{name:'中文',slug:'tag-1'}]}],total:1}
+  },'/page')
+  await vi.waitFor(()=>expect(document.querySelector('.table-post')?.textContent).toContain('置顶'))
+  ;(document.querySelector('[aria-label="标签筛选"]') as HTMLElement).click()
+  await vi.waitFor(()=>expect([...document.querySelectorAll('.el-select-dropdown__item')].some(item=>item.textContent==='中文')).toBe(true))
+  ;([...document.querySelectorAll('.el-select-dropdown__item')].find(item=>item.textContent==='中文') as HTMLElement).click()
+  await vi.waitFor(()=>expect(requests.some(item=>item.url==='/admin/posts'&&item.params.tag==='tag-1'&&item.params.page===1)).toBe(true))
+})

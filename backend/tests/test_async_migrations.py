@@ -166,6 +166,43 @@ async def test_current_head_has_no_model_drift(isolated):
     await migrate_admin_core('upgrade','head');await migrate_admin_core('check')
 
 
+async def test_0007_tags_pinning_roundtrip_and_cascades(isolated):
+    await migrate_admin_core('upgrade','head');await migrate_admin_core('downgrade','0006')
+    dsn=os.environ['UPGRADE_DATABASE_URL'].replace('postgresql+asyncpg://','postgresql://',1)
+    connection=await asyncpg.connect(dsn)
+    try:
+        identifier=await connection.fetchval("INSERT INTO posts(title,summary,content,category,read_minutes,views,likes,likes_count) VALUES('标签迁移','摘要','正文','技术',1,8,13,15) RETURNING id")
+        comment=await connection.fetchval("INSERT INTO comments(post_id,author_nickname,content,ip_hash) VALUES($1,'访客','不变',$2) RETURNING id",identifier,'b'*64)
+        original=await connection.fetchval('SELECT to_jsonb(p)::text FROM posts p WHERE id=$1',identifier)
+    finally:await connection.close()
+    await migrate_admin_core('upgrade','0007');await migrate_admin_core('check')
+    connection=await asyncpg.connect(dsn)
+    try:
+        assert await connection.fetchval('SELECT is_pinned FROM posts WHERE id=$1',identifier) is False
+        assert await connection.fetchval('SELECT count(*) FROM tags')==0
+        tag=await connection.fetchval("INSERT INTO tags(name,slug) VALUES('中文','tag-1') RETURNING id")
+        await connection.execute('INSERT INTO post_tags VALUES($1,$2)',identifier,tag)
+        with pytest.raises(asyncpg.UniqueViolationError):
+            async with connection.transaction():await connection.execute('INSERT INTO post_tags VALUES($1,$2)',identifier,tag)
+        await connection.execute('DELETE FROM tags WHERE id=$1',tag)
+        assert await connection.fetchval('SELECT count(*) FROM post_tags')==0
+        tag=await connection.fetchval("INSERT INTO tags(name,slug) VALUES('保留','tag-2') RETURNING id")
+        extra=await connection.fetchval("INSERT INTO posts(title,summary,content,category,read_minutes,views,likes) VALUES('删除测试','摘要','正文','技术',1,0,0) RETURNING id")
+        await connection.execute('INSERT INTO post_tags VALUES($1,$2)',extra,tag)
+        await connection.execute('DELETE FROM posts WHERE id=$1',extra)
+        assert await connection.fetchval('SELECT count(*) FROM post_tags')==0
+        await connection.execute('UPDATE posts SET is_pinned=true WHERE id=$1',identifier)
+    finally:await connection.close()
+    await migrate_admin_core('downgrade','0006')
+    connection=await asyncpg.connect(dsn)
+    try:
+        assert await connection.fetchval("SELECT to_regclass('public.tags')") is None
+        assert await connection.fetchval('SELECT to_jsonb(p)::text FROM posts p WHERE id=$1',identifier)==original
+        assert await connection.fetchval('SELECT content FROM comments WHERE id=$1',comment)=='不变'
+    finally:await connection.close()
+    await migrate_admin_core('upgrade','0007');await migrate_admin_core('check')
+
+
 async def test_0006_likes_seed_comments_and_roundtrip(isolated):
     await migrate_admin_core('upgrade','head');await migrate_admin_core('downgrade','0005')
     dsn=os.environ['UPGRADE_DATABASE_URL'].replace('postgresql+asyncpg://','postgresql://',1)
@@ -175,7 +212,7 @@ async def test_0006_likes_seed_comments_and_roundtrip(isolated):
         for likes in (8,-3,0):
             ids.append(await connection.fetchval("INSERT INTO posts(title,summary,content,category,read_minutes,views,likes) VALUES('点赞迁移','摘要','正文','技术',1,2,$1) RETURNING id",likes))
     finally: await connection.close()
-    await migrate_admin_core('upgrade','0006');await migrate_admin_core('check')
+    await migrate_admin_core('upgrade','0006')
     connection=await asyncpg.connect(dsn)
     try:
         rows=await connection.fetch('SELECT likes,likes_count FROM posts WHERE id=ANY($1::int[]) ORDER BY id',ids)
@@ -191,4 +228,5 @@ async def test_0006_likes_seed_comments_and_roundtrip(isolated):
         assert await connection.fetchval("SELECT to_regclass('public.comments')") is None
         assert await connection.fetchval('SELECT likes FROM posts WHERE id=$1',ids[0])==8
     finally: await connection.close()
-    await migrate_admin_core('upgrade','0006');await migrate_admin_core('check')
+    await migrate_admin_core('upgrade','0006')
+    await migrate_admin_core('upgrade','head');await migrate_admin_core('check')
